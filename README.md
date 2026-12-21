@@ -7,6 +7,12 @@ Play: https://www.jchan.me/blindside/
 - **One unit**: every unit is the same; it's all about where you send them.
 - **Counters**: fire burns leaf, leaf drinks water, water puts out fire. Scout, then build the answer.
 - **Eyes**: stand on one to take it and light up the area around it. When the clock runs out, whoever holds more eyes wears the other base down, so sitting at home loses.
+- **Controls**: four profiles to try, switched from the menu or the pause screen (or open the page with `?ctl=hold`, `?ctl=lasso` or `?ctl=tap`):
+  - **Sweep** (the original): drag a unit to move it; units your finger passes over come along.
+  - **Hold**: a quick drag moves only the unit under your finger. Hold a unit until its blue ring fills, then drag, to move your picks or the units touching it.
+  - **Lasso**: draw a loop round units, or swipe a line across them, to pick them. Dragging a picked unit moves all your picks; any other unit moves alone.
+  - **Tap**: tap units to pick or unpick them, then tap where they go. Hold a unit to pick only it. Any drag is a box pick.
+  - In every profile: tap the ground or an enemy to send your picks, double-tap a unit for its group, two-finger tap (or the ✕ on the picked button) to drop your picks, and hold one unit while a second finger taps others to add them. Outside Sweep, picks stay picked after an order.
 - **Maps**: Crossroads, Twin Gates, Pillars and Switchback, or Random. In a friend match the inviter's choice is used.
 - Play against the computer (Easy, Normal, Hard) or a friend: tap **Friend**, send the link, and when they open it you can invite each other to a match. No accounts.
 

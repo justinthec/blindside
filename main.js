@@ -44,13 +44,13 @@ function say(t, sec = 3) { const e = $('say'); if (e.textContent !== t) e.textCo
 function hud(force) {
   if (!force && now - hudT < 0.1) return; hudT = now; for (const t of [0, 1]) { const n = sim.alive(t ^ me).length, e = $('a' + t); if (e.dataset.n !== String(n)) { e.dataset.n = n; e.innerHTML = Array.from({ length: Math.max(R.cap, n) }, (_, i) => `<i class="${(t ? i < n : i >= Math.max(R.cap, n) - n) ? 'f' : ''}"></i>`).join(''); } }
   const left = Math.max(0, R.late - sim.t), lastH = sim.hearts(0) === 1 && sim.hearts(1) === 1; $('time').textContent = left ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : eyes(); function eyes() { const o = [me, 1 - me].map((t) => sim.towers.filter((w) => w.own === t).length); return o[0] > o[1] ? 'Your eyes wear them down' : o[0] < o[1] ? 'Their eyes wear you down' : lastH ? 'Next hit wins' : 'Crumbling'; } $('time').classList.toggle('hot', left < 20);
-  const pk = picked(), ab = $('bot').querySelector('[data-k=all]'), lab = pk.length ? `<b>${pk.length} picked</b>` + (types ? `<span>${TYPES.map((k) => pk.filter((u) => u.type === k).map(() => `<i style="background:${COL[k]}"></i>`).join('')).join('')}</span>` : '') : 'Select<br>all';
+  const pk = picked(), ab = $('bot').querySelector('[data-k=all]'), lab = pk.length ? `<b>${pk.length} picked ✕</b>` + (types ? `<span>${TYPES.map((k) => pk.filter((u) => u.type === k).map(() => `<i style="background:${COL[k]}"></i>`).join('')).join('')}</span>` : '') : 'Select<br>all';
   if (ab && ab.dataset.l !== lab) { ab.dataset.l = lab; ab.innerHTML = lab; ab.classList.toggle('on', pk.length > 0); }
   for (const b of $('bot').children) if (b.dataset.k !== 'all') b.setAttribute('aria-pressed', (st.pick || sim.base[me].next) === b.dataset.k);
 }
 // one hint at a time, each shown until you have done it once
 const HINTS = [
-  { id: 'move', when: () => true, t: 'Drag a unit to move it. Drag through others to bring them along', done: () => st.orders > 0, art: 1 },
+  { id: 'move', per: 1, when: () => true, t: () => CTL[ctl].tip, done: () => st.orders > 0, art: 1 },
   { id: 'build', when: () => types, t: 'Tap the colour your base builds next', done: () => st.built, sec: 12 },
   { id: 'eye', when: () => sim.t > 4, t: 'The eyes light up the dark. Stand on one to take it', done: () => sim.towers.some((w) => w.own === me), sec: 14 },
   { id: 'back', when: () => sim.units.some((u) => u.team === me && u.foe), t: 'The white plate guards the front. Hits from behind do double damage', done: () => st.back > 0, sec: 8 },
@@ -58,7 +58,7 @@ const HINTS = [
   { id: 'focus', when: () => sim.t > 25 && sim.units.some((u) => u.team !== me && u.hp > 0 && u.seen[me]), t: 'Drag your units onto an enemy to focus fire on it', done: () => st.focused, sec: 9 },
   { id: 'base', when: () => sim.t > 50 && sim.alive(me).length > sim.alive(1 - me).length, t: 'You have more units right now. Drag them onto the enemy base!', done: () => st.took, sec: 9 },
 ];
-function coach(dt) { const h = HINTS.find((q) => !st.done.has(q.id) && !store.get('h-' + q.id) && q.when()); st.hint = h; if (!h || (sayT > 0 && st.say !== h.id)) return; if (h.done()) { st.done.add(h.id); store.set('h-' + h.id, 1); st.say = null; say(''); return; } st.hs = st.say === h.id ? st.hs + dt : 0; st.say = h.id; say(h.t, 0.3); if (h.sec && st.hs > h.sec) { st.done.add(h.id); st.say = null; } }
+function coach(dt) { const hk = (q) => 'h-' + q.id + (q.per ? '-' + ctl : ''), h = HINTS.find((q) => !st.done.has(q.id) && !store.get(hk(q)) && q.when()); st.hint = h; if (!h || (sayT > 0 && st.say !== h.id)) return; if (h.done()) { st.done.add(h.id); store.set(hk(h), 1); st.say = null; say(''); return; } st.hs = st.say === h.id ? st.hs + dt : 0; st.say = h.id; say(typeof h.t === 'function' ? h.t() : h.t, 0.3); if (h.sec && st.hs > h.sec) { st.done.add(h.id); st.say = null; } }
 
 /* ---------- controls ---------- */
 // the clump a unit is part of: units next to it, the units next to those, and so on
@@ -74,30 +74,83 @@ const onBase = (x, y) => { const b = sim.base[1 - me]; return Math.abs(sx(b.x, b
 function hitBase(us) { if (!us.length) return; const b = sim.base[1 - me]; act(['hit', us.map((u) => u.id), -1]); parts.push({ k: 'ring', x: b.x, y: b.y, t: 0, T: 0.45, r: 1.6, c: '#ff5a4e' }); st.orders++; st.took = true; audio.play('attack'); }
 const aimAt = (us, x, y) => { if (onBase(x, y)) return hitBase(us); const e = foeAt(x, y); if (e) focus(us, e); else send(us, toMap(x, y)); };
 function send(us, p) { if (!us.length) return; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); const E = sim.base[1 - me]; if (hyp(E.x - p.x, E.y - p.y) < 1.1) { p.x = E.x; p.y = E.y; } for (const [, gx, gy] of sim.plan(us, p.x, p.y)) parts.push({ k: 'ring', x: gx + 0.5, y: gy + 0.5, t: 0, T: 0.4, r: 0.5, c: YOU }); act(['go', us.map((u) => u.id), p.x, p.y]); st.orders++; audio.play('ack'); }
+// Four control profiles to compare. They share: tap ground or an enemy to send what is picked, double-tap a unit for its group,
+// two-finger tap to drop the picks, and holding one unit while a second finger taps others to add them.
+const CTL = {
+  sweep: { name: 'Sweep', tip: 'Drag a unit to move it. Drag through others to bring them along',
+    help: ['Drag a unit to move it. Units your finger passes over on the way come along', 'Drag across empty ground to pick several, then tap where they go'] },
+  hold: { name: 'Hold', tip: 'A quick drag moves one unit. Hold a unit until its ring fills, then drag, to move its group',
+    help: ['A quick drag moves just the unit under your finger, never more', 'Hold a unit until its ring fills, then drag: moves your picks (or the units touching it). Let go without dragging to pick that group', 'Drag across empty ground to pick several'] },
+  lasso: { name: 'Lasso', tip: 'Draw round your units (or swipe across them) to pick them, then tap where they go',
+    help: ['Draw a loop round units, or swipe a line across them, to pick them', 'Drag a picked unit to move all your picks. Drag any other unit to move just it'] },
+  tap: { name: 'Tap', tip: 'Tap units to pick them, then tap where they go. Hold a unit to pick only it',
+    help: ['Tap units to pick or unpick them, then tap where they go. Picks stay picked', 'Hold a unit to pick only it', 'Drag anywhere to pick everything in the box'] },
+};
+const KEYS = Object.keys(CTL), HOLD = 0.32;
+let ctl = new URLSearchParams(location.search).get('ctl'); if (!CTL[ctl]) ctl = store.get('ctl', 'sweep'); if (!CTL[ctl]) ctl = 'sweep';
+const ctlLabel = () => { $('ctl').textContent = `Controls: ${CTL[ctl].name}`; };
+function nextCtl() { ctl = KEYS[(KEYS.indexOf(ctl) + 1) % KEYS.length]; store.set('ctl', ctl); ctlLabel(); audio.play('click'); }
+const sticky = () => ctl !== 'sweep'; // picks stay picked after an order
+function flash(us) { for (const u of us) { parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.35, r: 0.9, c: '#fff' }); for (const v of us) if (v.id > u.id && hyp(u.x - v.x, u.y - v.y) < 1.6) parts.push({ k: 'shot', a: u, b: v, t: 0, T: 0.5, c: '#ffffffd0' }); } }
+const ids = (us) => new Set(us.map((u) => u.id));
+// what a box or lasso would pick up right now
+function inBox(d) { const x0 = Math.min(d.sx, d.x) - C * 0.3, x1 = Math.max(d.sx, d.x) + C * 0.3, y0 = Math.min(d.sy, d.y) - C * 0.3, y1 = Math.max(d.sy, d.y) + C * 0.3; return mine().filter((u) => { const X = sx(u.x, u.y), Y = sy(u.x, u.y); return X > x0 && X < x1 && Y > y0 && Y < y1; }); }
+function inLasso(d) {
+  const P = d.path; return mine().filter((u) => { const X = sx(u.x, u.y), Y = sy(u.x, u.y); let inside = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, ay] = P[i], [bx, by] = P[j]; if (ay > Y !== by > Y && X < ((bx - ax) * (Y - ay)) / (by - ay) + ax) inside = !inside; }
+    if (inside && P.length > 6 && hyp(P[0][0] - P[P.length - 1][0], P[0][1] - P[P.length - 1][1]) < C * 3) return true; // a loop
+    for (let i = 1; i < P.length; i++) { const [ax, ay] = P[i - 1], [bx, by] = P[i], l = hyp(bx - ax, by - ay) || 1, q = clamp(((X - ax) * (bx - ax) + (Y - ay) * (by - ay)) / (l * l), 0, 1); if (hyp(ax + (bx - ax) * q - X, ay + (by - ay) * q - Y) < C * 0.5) return true; } // a line across it
+    return false; });
+}
+function tapUnit(d, e) { // a tap on one of your units, in any profile
+  const dbl = now - (st.tapT ?? -9) < 0.4 && st.tapU === d.u.id; st.tapT = dbl ? -9 : now; st.tapU = d.u.id;
+  if (dbl) { const c = d.u, us = types ? mine().filter((u) => u.type === c.type) : clump(c); sel = ids(us); flash(us); st.grouped = true; audio.play('plan'); say(types ? `Every ${NAME[c.type].toLowerCase()} picked up. Tap where they go` : `${sel.size} touching units picked up. Tap where they go`, 2.2); return; }
+  if (!d.touch && !e.shiftKey && ctl !== 'tap') { sel.clear(); sel.add(d.u.id); } else if (sel.has(d.u.id)) sel.delete(d.u.id); else sel.add(d.u.id); audio.play('click');
+}
+function holdCheck() { // called every frame: a finger held still on a unit
+  const d = drag; if (!d || d.k !== 'units' || d.on || d.held || (ctl !== 'hold' && ctl !== 'tap') || now - d.t0 < HOLD) return; d.held = true; const u = d.u;
+  if (ctl === 'tap') { sel = new Set([u.id]); flash([u]); audio.play('plan'); say('Just this one picked', 1.4); return; }
+  const us = sel.has(u.id) ? picked() : clump(u); d.set = ids(us); flash(us); audio.play('plan');
+}
+const fingers = new Map(); // pointers down right now
 cv.addEventListener('pointerdown', (e) => {
-  audio.init(); if (!playing || paused || sim.over || !e.isPrimary) return; try { cv.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ } const x = e.clientX, y = e.clientY; if (e.button === 2) { aimAt(picked(), x, y); return; }
-  const u = at(x, y, Math.max(30, C * 0.7)), d = (drag = { x, y, sx: x, sy: y, on: false, set: null, touch: e.pointerType !== 'mouse' });
-  if (u) { d.k = 'units'; d.u = u; d.set = new Set(sel.has(u.id) ? sel : [u.id]); } else d.k = 'box';
+  audio.init(); if (!playing || paused || sim.over) return; const x = e.clientX, y = e.clientY; fingers.set(e.pointerId, { x, y });
+  if (!e.isPrimary) { // a second finger
+    const d = drag, u = at(x, y, Math.max(30, C * 0.7));
+    if (d && d.k === 'units' && u && u.id !== d.u.id) { if (d.set.has(u.id)) d.set.delete(u.id); else d.set.add(u.id); audio.play('click'); parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.3, r: 0.8, c: '#fff' }); d.chord = true; return; } // hold one, tap others: add them
+    st.two = now; drag = null; return; // two fingers at once: maybe a two-finger tap
+  }
+  try { cv.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ } if (e.button === 2) { aimAt(picked(), x, y); return; }
+  const u = at(x, y, Math.max(30, C * 0.7)), d = (drag = { x, y, sx: x, sy: y, on: false, set: null, touch: e.pointerType !== 'mouse', t0: now });
+  if (u) { d.k = 'units'; d.u = u; d.set = new Set(ctl === 'hold' ? [u.id] : sel.has(u.id) ? sel : [u.id]); } else if (ctl === 'lasso') { d.k = 'lasso'; d.path = [[x, y]]; } else d.k = 'box';
 });
 cv.addEventListener('pointermove', (e) => {
-  mouse = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; const d = drag; if (!d || !e.isPrimary) return; const px = d.x, py = d.y; d.x = e.clientX; d.y = e.clientY; if (hyp(d.x - d.sx, d.y - d.sy) > 12) d.on = true;
-  if (d.on && d.k === 'units') { const n = Math.ceil(hyp(d.x - px, d.y - py) / 12) || 1; for (let i = 1; i <= n; i++) { const u = at(px + ((d.x - px) * i) / n, py + ((d.y - py) * i) / n, C * 0.6); if (u && !d.set.has(u.id)) { d.set.add(u.id); audio.play('click'); } } }
+  mouse = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; const f = fingers.get(e.pointerId); if (f && st.two && hyp(e.clientX - f.x, e.clientY - f.y) > 30) st.two = 0;
+  const d = drag; if (!d || !e.isPrimary) return; const px = d.x, py = d.y; d.x = e.clientX; d.y = e.clientY; if (hyp(d.x - d.sx, d.y - d.sy) > 12) d.on = true;
+  if (d.on && d.k === 'units' && ctl === 'tap' && !d.held) { d.k = 'box'; d.set = null; } // Tap: every drag picks
+  if (d.k === 'lasso') { const l = d.path[d.path.length - 1]; if (hyp(d.x - l[0], d.y - l[1]) > 6) d.path.push([d.x, d.y]); }
+  if (d.on && (d.k === 'box' || d.k === 'lasso')) d.pre = ids(d.k === 'box' ? inBox(d) : inLasso(d));
+  if (d.on && d.k === 'units' && ctl === 'sweep') { const n = Math.ceil(hyp(d.x - px, d.y - py) / 12) || 1; for (let i = 1; i <= n; i++) { const u = at(px + ((d.x - px) * i) / n, py + ((d.y - py) * i) / n, C * 0.6); if (u && !d.set.has(u.id)) { d.set.add(u.id); audio.play('click'); } } }
 });
 cv.addEventListener('pointerup', (e) => {
-  audio.init(); const d = drag; drag = null; if (!d || !playing || sim.over || !e.isPrimary) return; const p = toMap(e.clientX, e.clientY);
-  if (d.k === 'units') { if (d.on) { aimAt(mine().filter((u) => d.set.has(u.id)), e.clientX, e.clientY); if (d.touch) sel.clear(); else sel = d.set; } else {
-      const dbl = now - (st.tapT ?? -9) < 0.4 && st.tapU === d.u.id; st.tapT = dbl ? -9 : now; st.tapU = d.u.id;
-      if (dbl) { const c = d.u; sel = new Set((types ? mine().filter((u) => u.type === c.type) : clump(c)).map((u) => u.id)); if (!types) for (const u of mine()) if (sel.has(u.id)) for (const v of mine()) if (v.id > u.id && sel.has(v.id) && hyp(u.x - v.x, u.y - v.y) < 1.6) parts.push({ k: 'shot', a: u, b: v, t: 0, T: 0.5, c: '#ffffffd0' }); st.grouped = true; audio.play('plan'); for (const u of mine()) if (sel.has(u.id)) parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.35, r: 0.9, c: '#fff' }); say(types ? `Every ${NAME[c.type].toLowerCase()} picked up. Drag one of them, or tap where to go` : `${sel.size} touching units picked up. Drag one of them, or tap where to go`, 2.2); } // double-tap: every unit of its colour, or the clump it is part of
-      else if (!d.touch && !e.shiftKey) { sel.clear(); sel.add(d.u.id); } else if (sel.has(d.u.id)) sel.delete(d.u.id); else sel.add(d.u.id); audio.play('click'); } }
-  else if (d.on) { const a = toMap(d.sx, d.sy), x0 = Math.min(a.x, p.x) - 0.3, x1 = Math.max(a.x, p.x) + 0.3, y0 = Math.min(a.y, p.y) - 0.3, y1 = Math.max(a.y, p.y) + 0.3; sel = new Set(mine().filter((u) => u.x > x0 && u.x < x1 && u.y > y0 && u.y < y1).map((u) => u.id)); if (sel.size) audio.play('click'); }
-  else if (sel.size) { aimAt(picked(), e.clientX, e.clientY); if (d.touch) sel.clear(); }
+  audio.init(); fingers.delete(e.pointerId);
+  if (st.two) { const tw = now - st.two < 0.45; st.two = 0; drag = null; if (tw && playing && !sim.over) { const had = picked().length; sel.clear(); if (had) { audio.play('click'); say('Picks dropped', 1.2); } } return; } // two-finger tap: drop the picks
+  if (!e.isPrimary) return; const d = drag; drag = null; if (!d || !playing || sim.over) return;
+  if (d.k === 'units') {
+    if (d.on) { aimAt(mine().filter((u) => d.set.has(u.id)), e.clientX, e.clientY); if (ctl === 'sweep') { if (d.touch) sel.clear(); else sel = d.set; } }
+    else if (d.held) { if (ctl === 'hold') { sel = d.set; say(`${sel.size} picked. Tap where they go`, 1.6); } }
+    else if (d.chord) sel = d.set;
+    else tapUnit(d, e);
+  } else if (d.on) { const us = d.k === 'box' ? inBox(d) : inLasso(d); sel = e.shiftKey ? new Set([...sel, ...ids(us)]) : ids(us); if (sel.size) audio.play('click'); }
+  else if (picked().length) { aimAt(picked(), e.clientX, e.clientY); if (d.touch && !sticky()) sel.clear(); }
 });
-cv.addEventListener('pointercancel', () => (drag = null)); cv.addEventListener('contextmenu', (e) => e.preventDefault());
-const all = () => { if (sel.size && sel.size === mine().length) sel.clear(); else sel = new Set(mine().map((u) => u.id)); audio.play('click'); if (sel.size && !st.allHint) { st.allHint = 1; say('Now tap where they should go', 2.5); } };
+cv.addEventListener('pointercancel', (e) => { fingers.delete(e.pointerId); drag = null; }); cv.addEventListener('contextmenu', (e) => e.preventDefault());
+const all = () => { if (picked().length) sel.clear(); else { sel = ids(mine()); if (sel.size && !st.allHint) { st.allHint = 1; say('Now tap where they should go', 2.5); } } audio.play('click'); };
 function pickType(k) { act(['make', k]); st.pick = k; st.built = true; audio.play('click'); hud(true); }
 $('bot').onclick = (e) => { const b = e.target.closest('button'); if (!b || paused || sim.over) return; if (b.dataset.k === 'all') all(); else pickType(b.dataset.k); };
 addEventListener('keydown', (e) => { if (!playing || e.metaKey || e.ctrlKey || e.repeat) return; const k = e.key.toLowerCase(); if (k === 'escape') pause(); else if (paused || sim.over) return; else if (k === 'a' || k === ' ') { e.preventDefault(); all(); } else if (types && '123'.includes(k)) pickType(TYPES[+k - 1]); });
 for (const k of ['pointerup', 'touchend', 'keydown']) addEventListener(k, () => audio.init(), true);
+$('ctl').onclick = nextCtl; ctlLabel();
 $('map').onclick = () => { mapPick = mapPick + 1 >= MAPS.length ? -1 : mapPick + 1; store.set('map', mapPick); mapLabel(); if (!playing) demo(); audio.play('click'); }; mapLabel();
 $('diff').onclick = (e) => { const d = e.target.dataset.d; if (d === undefined) return; if (d === 'f') friendOn = true; else { friendOn = false; diff = +d; store.set('diff', diff); } store.set('friend', friendOn); opp(); audio.play('click'); };
 $('menu').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; audio.init(); if (friendOn) { lob.pick(+b.dataset.m); audio.play('click'); } else start(+b.dataset.m); });
@@ -111,10 +164,10 @@ const lob = initLobby({ start: linked, friend: () => friendOn, map: () => mapPic
 let dlgOpen = false;
 function pause() {
   if (!playing || sim.over) return; dlgOpen = !dlgOpen; if (!link) { paused = dlgOpen; last = 0; } $('dlg').classList.toggle('hide', !dlgOpen); if (!dlgOpen) return;
-  $('dlg').innerHTML = `<div class="card"><h2>${link ? 'Menu' : 'Paused'}</h2>${link ? '<p class="warn">The match keeps going while this is open</p>' : ''}<ul><li>Drag a unit to move it, or drag across empty ground to select several</li><li>Double-tap a unit to pick up ${types ? 'every unit of its colour' : 'it and every unit touching it'}</li><li>Drop units on an enemy you can see, or on their base, to focus fire on it</li><li>Front plate: no bonus. From behind: double damage</li><li>Losing a heart blasts attackers back and gives you two free units</li><li>When the clock runs out, both bases lose a heart every ${R.every} seconds, down to one. Whoever holds more eyes wears the other base down until it falls</li><li>Running from a fight gives a short burst of speed. Inside the green ring round your base, units out of the fight mend fast</li></ul><button class="go" data-a="r">Resume</button><div class="two"><button class="alt" data-a="s">Sound: ${audio.sfxOn ? 'on' : 'off'}</button><button class="alt" data-a="m">Music: ${audio.musicOn ? 'on' : 'off'}</button>${link ? '<button class="alt" data-a="q" style="grid-column:span 2">Leave match</button>' : '<button class="alt" data-a="n">Restart</button><button class="alt" data-a="q">Menu</button>'}</div></div>`;
+  $('dlg').innerHTML = `<div class="card"><h2>${link ? 'Menu' : 'Paused'}</h2>${link ? '<p class="warn">The match keeps going while this is open</p>' : ''}<p class="ctl">Controls: <b>${CTL[ctl].name}</b></p><ul>${CTL[ctl].help.map((t) => `<li>${t}</li>`).join('')}<li>Tap the ground or an enemy to send your picks. Double-tap a unit to pick ${types ? 'every unit of its colour' : 'it and every unit touching it'}</li><li>Two-finger tap, or ✕ on the picked button, drops your picks. Hold one unit and tap others with a second finger to add them</li><li>Drop units on an enemy you can see, or on their base, to focus fire on it</li><li>Front plate: no bonus. From behind: double damage</li><li>Losing a heart blasts attackers back and gives you two free units</li><li>When the clock runs out, both bases lose a heart every ${R.every} seconds, down to one. Whoever holds more eyes wears the other base down until it falls</li><li>Running from a fight gives a short burst of speed. Inside the green ring round your base, units out of the fight mend fast</li></ul><button class="go" data-a="r">Resume</button><div class="two"><button class="alt" data-a="c" style="grid-column:span 2">Switch controls (next: ${CTL[KEYS[(KEYS.indexOf(ctl) + 1) % KEYS.length]].name})</button><button class="alt" data-a="s">Sound: ${audio.sfxOn ? 'on' : 'off'}</button><button class="alt" data-a="m">Music: ${audio.musicOn ? 'on' : 'off'}</button>${link ? '<button class="alt" data-a="q" style="grid-column:span 2">Leave match</button>' : '<button class="alt" data-a="n">Restart</button><button class="alt" data-a="q">Menu</button>'}</div></div>`;
 }
 $('pause').onclick = pause; document.addEventListener('visibilitychange', () => { if (document.hidden && playing && !paused && !link && !window.__keep) pause(); });
-$('dlg').onclick = (e) => { const a = e.target.dataset.a; if (!a) return; audio.init(); if (a === 'r') pause(); else if (a === 'n') start(types); else if (a === 'g') { again = true; net.again(); e.target.textContent = 'Waiting for them…'; e.target.disabled = true; } else if (a === 'q') { dlgOpen = false; menu(); } else if (a === 's') { audio.setSfx(!audio.sfxOn); store.set('sfx', audio.sfxOn); e.target.textContent = 'Sound: ' + (audio.sfxOn ? 'on' : 'off'); } else { audio.setMusic(!audio.musicOn); store.set('music', audio.musicOn); e.target.textContent = 'Music: ' + (audio.musicOn ? 'on' : 'off'); } };
+$('dlg').onclick = (e) => { const a = e.target.dataset.a; if (!a) return; audio.init(); if (a === 'r') pause(); else if (a === 'n') start(types); else if (a === 'g') { again = true; net.again(); e.target.textContent = 'Waiting for them…'; e.target.disabled = true; } else if (a === 'q') { dlgOpen = false; menu(); } else if (a === 'c') { nextCtl(); pause(); pause(); st.done.delete('move'); } else if (a === 's') { audio.setSfx(!audio.sfxOn); store.set('sfx', audio.sfxOn); e.target.textContent = 'Sound: ' + (audio.sfxOn ? 'on' : 'off'); } else { audio.setMusic(!audio.musicOn); store.set('music', audio.musicOn); e.target.textContent = 'Music: ' + (audio.musicOn ? 'on' : 'off'); } };
 function finish(why) {
   if (!playing || (!sim.over && !why)) return; playing = false; dlgOpen = false; const w = why ? why === 'gone' : sim.over.w === me, pc = (a, b) => (b ? Math.round((100 * a) / b) : 0) + '%';
   if (net) { if (!why) net.score[w ? 0 : 1]++; net.close(); }
@@ -152,7 +205,7 @@ function text(s, x, y, size, c) { g.font = `900 ${size}px system-ui,-apple-syste
 const box = (x, y, w, h, r, c) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = c; g.fill(); };
 function poly(pts, c, w, dash) { g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.setLineDash(dash || []); g.lineDashOffset = -now * 30; g.stroke(); g.setLineDash([]); }
 function unit(u, k) {
-  const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, X = sx(x, y), Y = sy(x, y), dead = u.hp <= 0, r = C * 0.36 * (dead ? Math.max(0, 1 - (sim.t - u.diedT) / 0.4) : 1 + 0.12 * Math.max(0, 1 - (sim.t - u.atkT) / 0.15)), col = types || !playing ? COL[u.type] || side(u.team) : side(u.team), q = Math.max(0, u.hp / u.max), on = sel.has(u.id) || drag?.set?.has(u.id), f = turn(u.face); if (r < 1) return;
+  const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, X = sx(x, y), Y = sy(x, y), dead = u.hp <= 0, r = C * 0.36 * (dead ? Math.max(0, 1 - (sim.t - u.diedT) / 0.4) : 1 + 0.12 * Math.max(0, 1 - (sim.t - u.atkT) / 0.15)), col = types || !playing ? COL[u.type] || side(u.team) : side(u.team), q = Math.max(0, u.hp / u.max), on = sel.has(u.id) || drag?.set?.has(u.id) || drag?.pre?.has(u.id), f = turn(u.face); if (r < 1) return;
   if (u.run > sim.t && u.go && !dead) { const mx = sx(u.x, u.y) - sx(u.px, u.py), my = sy(u.x, u.y) - sy(u.px, u.py), l = hyp(mx, my); if (l > 0.01) { const ux = mx / l, uy = my / l, fade = Math.min(1, (u.run - sim.t) * 3); for (const [o, al] of [[1.25, 0.18], [0.65, 0.3]]) { g.globalAlpha = al * fade; disc(X - ux * r * o * 1.4, Y - uy * r * o * 1.4, r + 4, side(u.team)); } g.globalAlpha = 0.85 * fade; for (const o of [-0.55, 0, 0.55]) { const bx = X - ux * r * (1.1 - Math.abs(o) * 0.3) - uy * o * r, by = Y - uy * r * (1.1 - Math.abs(o) * 0.3) + ux * o * r, len = r * (1.6 + ((now * 9 + o * 3) % 1) * 1.0); poly([[bx, by], [bx - ux * len, by - uy * len]], '#fff', 4); } g.globalAlpha = 1; } } // running: speed lines behind it
   if (on) { const rr = r * 1.5 + 1.5 * Math.sin(now * 8); g.beginPath(); g.arc(X, Y, rr, 0, 7); g.fillStyle = '#ffffff26'; g.fill(); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); g.lineWidth = 4.5; g.strokeStyle = '#fff'; g.stroke(); const ay = Y - rr - 9 - 3 * Math.abs(Math.sin(now * 5)), a = C * 0.17; g.beginPath(); g.moveTo(X - a, ay - a); g.lineTo(X + a, ay - a); g.lineTo(X, ay + a * 0.6); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = INK; g.stroke(); g.fillStyle = '#fff'; g.fill(); } // picked: ring and arrow
   disc(X, Y, r + 4, side(u.team)); disc(X, Y, r, '#2b3040'); g.save(); g.beginPath(); g.arc(X, Y, r, 0, 7); g.clip(); g.fillStyle = sim.t - u.hurtT < 0.07 ? '#fff' : col; g.fillRect(X - r, Y + r - 2 * r * q, 2 * r, 2 * r * q); g.restore(); // it drains like a tank as it gets hurt
@@ -186,7 +239,8 @@ function draw(k, dt) {
     for (const e of new Set(own.filter((u) => u.hp > 0 && u.mark).map((u) => u.mark))) { const f = sim.units.find((q) => q.id === e && q.hp > 0 && vis(q)); if (f) reticle(sx(f.x, f.y), sy(f.x, f.y), 0.9); } // what your units are focusing
     if (own.some((u) => u.hp > 0 && u.mark === -1)) { const b = sim.base[1 - me]; reticle(sx(b.x, b.y), sy(b.x, b.y), 1.5); }
     for (const u of own) if (u.hp > 0 && u.go && sim.t - u.ordT < 60) { const pts = route(u.x, u.y, u.gx, u.gy, me).map(([x, y]) => [sx(x, y), sy(x, y)]); poly(pts, '#ffd21f70', 3, [2, 8]); if (!u.raid) disc(sx(u.gx + 0.5, u.gy + 0.5), sy(u.gx + 0.5, u.gy + 0.5), 4, YOU); }
-    if (drag?.on) aim();
+    holdCheck(); if (drag?.on) aim();
+    if (drag && drag.k === 'units' && !drag.on && !drag.held && (ctl === 'hold' || ctl === 'tap') && now - drag.t0 > 0.08) { const u = drag.u, X = sx(u.x, u.y), Y = sy(u.x, u.y), q = clamp((now - drag.t0) / HOLD, 0, 1); g.lineCap = 'round'; for (const [w, c] of [[11, INK], [6, '#7de0ff']]) { g.beginPath(); g.arc(X, Y, C * 0.86, -1.5708, -1.5708 + q * 6.2832); g.lineWidth = w; g.strokeStyle = c; g.stroke(); } } // the hold ring filling up
     if (st.hint?.art && !drag) { const u = own.find((q) => q.hp > 0); if (u) { const q = (now * 0.6) % 1, e = clamp((q - 0.15) / 0.6, 0, 1), x0 = sx(u.x, u.y), y0 = sy(u.x, u.y), x1 = sx(u.x - 2.5, u.y - 3.5), y1 = sy(u.x - 2.5, u.y - 3.5); poly([[x0, y0], [x1, y1]], '#fff', 4, [3, 10]); disc(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e, 18, '#ffffffc8'); } }
   }
   for (const p of parts) { p.t += dt; const q = clamp(p.t / p.T, 0, 1), X = sx(p.x, p.y), Y = sy(p.x, p.y);
@@ -197,6 +251,7 @@ function draw(k, dt) {
 function reticle(X, Y, k) { const r = C * 0.62 * k * (1 + 0.06 * Math.sin(now * 10)); g.lineCap = 'round'; for (const w of [7, 3.5]) { g.strokeStyle = w > 5 ? INK : '#ff5a4e'; g.lineWidth = w; g.beginPath(); g.arc(X, Y, r, 0, 7); g.stroke(); for (let i = 0; i < 4; i++) { const a = i * 1.5708 + 0.785; g.beginPath(); g.moveTo(X + Math.cos(a) * r * 0.7, Y + Math.sin(a) * r * 0.7); g.lineTo(X + Math.cos(a) * r * 1.3, Y + Math.sin(a) * r * 1.3); g.stroke(); } } }
 function aim() { // what will happen when you let go
   const d = drag, p = toMap(d.x, d.y); if (d.k === 'box') { g.fillStyle = '#ffffff22'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.fillRect(d.sx, d.sy, d.x - d.sx, d.y - d.sy); g.strokeRect(d.sx, d.sy, d.x - d.sx, d.y - d.sy); return; }
+  if (d.k === 'lasso') { g.beginPath(); d.path.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.lineJoin = g.lineCap = 'round'; g.lineWidth = C * 0.9; g.strokeStyle = '#ffffff1c'; g.stroke(); g.lineWidth = 3; g.setLineDash([6, 8]); g.strokeStyle = '#fff'; g.stroke(); g.setLineDash([]); return; }
   const us = mine().filter((u) => d.set.has(u.id)), E = sim.base[1 - me]; if (!us.length) return; const fb = onBase(d.x, d.y), f = fb ? sim.base[1 - me] : foeAt(d.x, d.y);
   if (f) { const X = sx(f.x, f.y), Y = sy(f.x, f.y); for (const u of us) poly([[sx(u.x, u.y), sy(u.x, u.y)], [X, Y]], '#ff5a4e', 4, [3, 9]); reticle(X, Y, fb ? 1.7 : 1.15); return; } const hitB = hyp(E.x - p.x, E.y - p.y) < 1.1; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); if (hitB) { p.x = E.x; p.y = E.y; }
   for (const [u, gx, gy] of sim.plan(us, p.x, p.y)) { const X = sx(gx + 0.5, gy + 0.5), Y = sy(gx + 0.5, gy + 0.5); box(X - C * 0.42, Y - C * 0.42, C * 0.84, C * 0.84, 8, '#ffffff66'); poly(route(u.x, u.y, gx, gy, me).map(([x, y]) => [sx(x, y), sy(x, y)]), YOU, 4, [3, 9]); }
@@ -230,4 +285,4 @@ function behind() {
   net.poll(link); link.advance(dt, tick); parts = [];
 }
 heard.f = behind; setInterval(behind, 100); document.addEventListener('visibilitychange', () => { bgLast = 0; last = 0; });
-window.__t = { get sim() { return sim; }, get net() { return net; }, get link() { return link; }, get me() { return me; }, lob, get st() { return st; }, get sel() { return sel; }, get drag() { return drag; }, frame, start, menu, scr: (x, y) => [sx(x, y), sy(x, y)], auto(k) { bots = bots.filter((b) => b.team); if (k >= 0) bots.push(new Bot(sim, 0, k)); }, audio };
+window.__t = { get sim() { return sim; }, get net() { return net; }, get link() { return link; }, get me() { return me; }, lob, get st() { return st; }, get sel() { return sel; }, get drag() { return drag; }, get ctl() { return ctl; }, set ctl(v) { ctl = v; ctlLabel(); }, frame, start, menu, scr: (x, y) => [sx(x, y), sy(x, y)], auto(k) { bots = bots.filter((b) => b.team); if (k >= 0) bots.push(new Bot(sim, 0, k)); }, audio };
