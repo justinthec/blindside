@@ -7,7 +7,7 @@ Play: https://www.jchan.me/blindside/
 - **One unit**: every unit is the same; it's all about where you send them.
 - **Counters**: fire burns leaf, leaf drinks water, water puts out fire. Scout, then build the answer.
 - **Eyes**: stand on one to take it and light up the area around it. When the clock runs out, whoever holds more eyes wears the other base down, so sitting at home loses.
-- **Attack-move or move**: every order is an attack-move: units stop to fight what they meet on the way, and the path shows red. Hold the **MOVE** button in the bottom-left corner while you order (Alt or M on a keyboard) for a plain move: they walk there without fighting, shown white. Walking units show a faint line to where they are headed, in the same colours.
+- **Move or attack-move**: a plain move (white path) walks there without fighting; an attack-move (red path) stops to fight what it meets on the way. The big button in the bottom-left corner (Alt or M on a keyboard) switches between them while you hold it. In **Sweep**, orders are plain moves and you hold **ATTACK**. In the other profiles, orders are attack-moves and you hold **MOVE**. Walking units show a faint line to where they are headed, in the same colours.
 - **Controls**: four profiles to try, switched from the menu or the pause screen (or open the page with `?ctl=hold`, `?ctl=lasso` or `?ctl=tap`):
   - **Sweep** (the original): drag a unit to move it; units your finger slides over come along, except units already walking somewhere, and a fast flick moves just the one unit.
   - **Hold**: a quick drag moves only the unit under your finger (or all your picks, if it is one of them). Hold a unit until its blue ring fills, then drag, to move your picks or the units touching it.
