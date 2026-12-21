@@ -9,7 +9,7 @@ export class Bot {
   pick() { const g = this.g; this.route = Math.floor(g.rnd() * 3); this.two = this.o.split && g.rnd() < 0.5; this.mass = this.o.mass + (g.rnd() < 0.5 ? 1 : 0); }
   y(v) { return this.team ? v : H - v; } // distance from my own back edge -> map y
   go(us, x, y, key) { us = us.filter((u) => u.hp > 0 && this.job.get(u.id) !== key); if (!us.length) return; this.g.order(us, x, y); for (const u of us) this.job.set(u.id, key); }
-  via(r) { return { x: [0.8, 4.5, W - 0.8][r], y: H / 2 }; }
+  via(r) { return { x: [0.8, 4.5, W - 0.8][r], y: H / 2 + (this.team ? -0.5 : 0.5) }; } // just short of the middle, the same for both sides
   step(dt) {
     const g = this.g, o = this.o; if (g.over || g.t < o.idle) return; this.t -= dt; this.pT += dt; if (this.t > 0) return; this.t = o.every * (0.8 + g.rnd() * 0.4);
     const me = g.alive(this.team), foes = g.units.filter((u) => u.hp > 0 && u.team !== this.team && u.seen[this.team]), mem = g.mem[this.team], B = g.base[this.team], E = g.base[1 - this.team];

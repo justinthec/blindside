@@ -1,8 +1,11 @@
 // "Friend" on the menu: shows who else has the page open, sends and accepts invites, and starts both sides together.
 import { lobby, others, self, rid, Net, unfinished, conn, down } from './net.js';
+import { MAPS, mapOf } from './sim.js';
 const $ = (id) => document.getElementById(id), NAMES = ['One unit', 'Counters'], GID = /^[a-z0-9]{10}$/;
+// a match id whose map is the one chosen (the map is worked out from the id on both devices)
+const gidFor = (k) => { for (let i = 0; i < 400; i++) { const g = rid(); if (k < 0 || mapOf(g) === k) return g; } return rid(); };
 const invite = (p) => { const w = p.presence.want; return w && typeof w === 'object' && (w.m === 0 || w.m === 1) && typeof w.gid === 'string' && GID.test(w.gid) ? w : null; };
-export function initLobby({ start, friend }) { // start(net) begins a linked match; friend() says whether Friend is chosen
+export function initLobby({ start, friend, map }) { // map() = the chosen map, or -1 for any // start(net) begins a linked match; friend() says whether Friend is chosen
   let room = null, t0 = performance.now(), want = null, ask = null, note = '', started = false, busy = false;
   const put = (p) => { if (room) room.presence(p).catch(() => {}); };
   lobby().then((r) => { room = r; put({ busy: busy ? 1 : null }); draw(); });
@@ -36,7 +39,7 @@ export function initLobby({ start, friend }) { // start(net) begins a linked mat
     if (busy) return; const on = friend(), h = !ask && !want ? hosts()[0] : null, n = room ? others(room).length : 0, D = room && room.direct;
     if (D && on && D.mode === 'idle') room.host(); // on your own website: choosing Friend makes a link to send
     const link = !!(D && D.host && D.code && !n && on); $('flink').classList.toggle('hide', !link); if (link && $('furl').value !== room.url()) $('furl').value = room.url();
-    $('friend').classList.toggle('hide', !on && !h); $('fjoin').classList.toggle('hide', !h); if (h) $('fjoin').textContent = `Join their ${NAMES[invite(h).m]} match`;
+    $('friend').classList.toggle('hide', !on && !h); $('fjoin').classList.toggle('hide', !h); if (h) $('fjoin').textContent = `Join their ${NAMES[invite(h).m]} match on ${MAPS[mapOf(invite(h).gid)].name}`;
     for (const b of document.querySelectorAll('.mode')) b.classList.toggle('wait', !!want && want.m === +b.dataset.m);
     const t = started ? 'Starting…' : conn.state === 'connecting' ? (performance.now() - t0 > 8000 ? 'Still connecting…' : 'Connecting…')
       : conn.state === 'off' ? (conn.why === 'elsewhere' ? 'Playing a friend only works when the game is open on claude.ai.'
@@ -69,7 +72,7 @@ export function initLobby({ start, friend }) { // start(net) begins a linked mat
     pick(m) { // a mode was tapped with Friend chosen
       note = ''; if (conn.state !== 'on' || started) return draw();
       if (want && want.m === m) { want = null; put({ want: null }); return draw(); }
-      const h = hosts().find((p) => invite(p).m === m); if (h) { want = null; join(h); } else { ask = null; want = { m, gid: rid() }; put({ want, ask: null }); } draw();
+      const h = hosts().find((p) => invite(p).m === m); if (h) { want = null; join(h); } else { ask = null; want = { m, gid: gidFor(map()) }; put({ want, ask: null }); } draw();
     },
     busy(b) { busy = b; if (b) { want = ask = null; put({ busy: 1, want: null, ask: null }); } else { started = false; note = ''; put({ busy: null, with: null, ask: null, want: null }); draw(); } },
     redraw: () => draw(),

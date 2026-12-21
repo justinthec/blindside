@@ -1,20 +1,73 @@
 // Fog of war prototype: rules only, no drawing. Map is 9 x 14 tiles; tile (x, y) has its centre at (x + .5, y + .5).
-export const MAP = [
-  '.........',
-  '.........',
-  '.........',
-  '..#...#..',
-  '..#...#..',
-  '......#..',
-  '...##....',
-  '....##...',
-  '..#......',
-  '..#...#..',
-  '..#...#..',
-  '.........',
-  '.........',
-  '.........',
+// Maps are 9 x 14 and look the same from both sides (turned half round), so either player can be at the bottom. Bases never move.
+export const MAPS = [
+  { name: 'Crossroads', towers: [[0.5, 6.5], [8.5, 7.5]], rows: [
+    '.........',
+    '.........',
+    '.........',
+    '..#...#..',
+    '..#...#..',
+    '......#..',
+    '...##....',
+    '....##...',
+    '..#......',
+    '..#...#..',
+    '..#...#..',
+    '.........',
+    '.........',
+    '.........',
+  ] },
+  { name: 'Twin Gates', towers: [[1.5, 6.5], [7.5, 7.5]], rows: [
+    '.........',
+    '.........',
+    '.........',
+    '.........',
+    '..#...#..',
+    '.........',
+    '#..###..#',
+    '#..###..#',
+    '.........',
+    '..#...#..',
+    '.........',
+    '.........',
+    '.........',
+    '.........',
+  ] },
+  { name: 'Pillars', towers: [[1.5, 6.5], [7.5, 7.5]], rows: [
+    '.........',
+    '.........',
+    '.........',
+    '..#...#..',
+    '.........',
+    '....#....',
+    '..#...#..',
+    '..#...#..',
+    '....#....',
+    '.........',
+    '..#...#..',
+    '.........',
+    '.........',
+    '.........',
+  ] },
+  { name: 'Switchback', towers: [[3.5, 6.5], [5.5, 7.5]], rows: [
+    '.........',
+    '.........',
+    '.........',
+    '####.....',
+    '.........',
+    '.........',
+    '......###',
+    '###......',
+    '.........',
+    '.........',
+    '.....####',
+    '.........',
+    '.........',
+    '.........',
+  ] },
 ];
+export const mapOf = (gid) => [...String(gid)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7) % MAPS.length; // a friend match's map comes from its id
+export const MAP = [...MAPS[0].rows]; // the map in play. Changed in place by useMap, so everything that imported it sees the new one
 export const W = 9, H = 14, TYPES = ['blade', 'cannon', 'shield']; // red beats green, green beats blue, blue beats red
 export const BEATS = { blade: 'cannon', cannon: 'shield', shield: 'blade' }, LOSES = { cannon: 'blade', shield: 'cannon', blade: 'shield' };
 export const R = {
@@ -23,6 +76,8 @@ export const R = {
   form: 1.6, runBoost: 1.15, runT: 1, runCd: 5, drain: 1, // group shape kept up to this radius; a short burst of speed when running from a fight; late on, towers wear the other base down (hp a second)
 };
 export const BASES = [{ x: 4.5, y: 12.5 }, { x: 4.5, y: 1.5 }], TOWERS = [{ x: 0.5, y: 6.5 }, { x: 8.5, y: 7.5 }];
+const fields = new Map(); // one distance field per destination tile, for the map in play
+export function useMap(i) { const m = MAPS[i] || MAPS[0]; m.rows.forEach((r, y) => (MAP[y] = r)); m.towers.forEach(([x, y], k) => Object.assign(TOWERS[k], { x, y })); fields.clear(); }
 // Two linked devices run their own copy of a match, so every result must have the same bits in every browser. Browsers disagree on the
 // last digits of Math.atan2 and Math.hypot; these use only + - * / and sqrt, which are exact everywhere.
 const TAU = 6.283185307179586, QT = 1.5707963267948966;
@@ -34,8 +89,6 @@ export const wall = (x, y) => !inB(x, y) || MAP[y][x] === '#', solid = (x, y) =>
 export const mult = (a, b) => (!a || !b || a === b ? 1 : BEATS[a] === b ? R.good : R.bad);
 export const angle = (a, b) => Math.abs(((a - b + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI);
 
-// one distance field per destination tile, shared by everyone
-const fields = new Map();
 export function field(tx, ty) {
   const key = ty * W + tx; let f = fields.get(key); if (f) return f; f = new Float32Array(W * H).fill(1e9); f[key] = 0; const q = [[0, tx, ty]];
   while (q.length) { let bi = 0; for (let i = 1; i < q.length; i++) if (q[i][0] < q[bi][0]) bi = i; const [d, x, y] = q.splice(bi, 1)[0]; if (d > f[y * W + x]) continue;
@@ -43,11 +96,13 @@ export function field(tx, ty) {
   fields.set(key, f); return f;
 }
 export const pathLen = (x, y, tx, ty) => field(tx, ty)[Math.floor(y) * W + Math.floor(x)];
-export function route(x, y, tx, ty) { const f = field(tx, ty), out = [[x, y]]; let a = Math.floor(x), b = Math.floor(y); for (let n = 0; n < 60 && (a !== tx || b !== ty); n++) { const s = next(f, a, b); if (!s) break; [a, b] = s; out.push([a + 0.5, b + 0.5]); } return out; }
-function next(f, x, y) { let best = null, bd = f[y * W + x]; for (let dx = -1; dx < 2; dx++) for (let dy = -1; dy < 2; dy++) { const a = x + dx, b = y + dy; if ((!dx && !dy) || solid(a, b) || (dx && dy && (solid(x + dx, y) || solid(x, y + dy)))) continue; const d = f[b * W + a] + (dx && dy ? 0.02 : 0); if (d < bd) { bd = d; best = [a, b]; } } return best; }
+export function route(x, y, tx, ty, top = 0) { const f = field(tx, ty), out = [[x, y]]; let a = Math.floor(x), b = Math.floor(y); for (let n = 0; n < 60 && (a !== tx || b !== ty); n++) { const s = next(f, a, b, top); if (!s) break; [a, b] = s; out.push([a + 0.5, b + 0.5]); } return out; }
+// the top side looks at neighbours in the mirrored order, so equal choices break the same way for both sides (the map is the same turned round)
+function next(f, x, y, top) { let best = null, bd = f[y * W + x]; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const dx = top ? -i : i, dy = top ? -j : j; const a = x + dx, b = y + dy; if ((!dx && !dy) || solid(a, b) || (dx && dy && (solid(x + dx, y) || solid(x, y + dy)))) continue; const d = f[b * W + a] + (dx && dy ? 0.02 : 0); if (d < bd) { bd = d; best = [a, b]; } } return best; }
 
 export class Game {
-  constructor(types = false, seed = 1, rules) {
+  constructor(types = false, seed = 1, rules, map = 0) {
+    this.map = map; useMap(map);
     this.R = { ...R, ...rules }; this.types = types; this.s = seed >>> 0 || 1; this.t = 0; this.units = []; this.ev = []; this.over = null; this.id = 1;
     this.base = BASES.map((b) => ({ ...b, hp: this.R.hearts * this.R.heart, calm: 0, gt: 0, build: 0, next: 'blade' }));
     this.towers = TOWERS.map((t) => ({ ...t, own: -1, p: 0, by: -1 }));
@@ -65,7 +120,7 @@ export class Game {
   // free tiles round a point, nearest first, so a group ends up side by side instead of on top of each other
   slots(x, y, n, skip) {
     const tx = Math.max(0, Math.min(W - 1, Math.floor(x))), ty = Math.max(0, Math.min(H - 1, Math.floor(y))), taken = new Set(); for (const u of this.units) if (u.hp > 0 && u.team === skip[0].team && !skip.includes(u)) taken.add(u.gy * W + u.gx);
-    const c = []; for (let a = 0; a < W; a++) for (let b = 0; b < H; b++) if (!solid(a, b)) c.push([hyp(a + 0.5 - x, b + 0.5 - y) + (taken.has(b * W + a) ? 50 : 0) + hyp(a - tx, b - ty) * 0.2, a, b]); c.sort((p, q) => p[0] - q[0]);
+    const c = [], top = skip[0].team; for (let i = 0; i < W; i++) for (let j = 0; j < H; j++) { const a = top ? W - 1 - i : i, b = top ? H - 1 - j : j; if (!solid(a, b)) c.push([hyp(a + 0.5 - x, b + 0.5 - y) + (taken.has(b * W + a) ? 50 : 0) + hyp(a - tx, b - ty) * 0.2, a, b]); } c.sort((p, q) => p[0] - q[0]);
     let s = c.slice(0, 1); for (const q of c) { if (s.length >= n) break; if (!s.includes(q) && field(s[0][1], s[0][2])[q[2] * W + q[1]] < 4.5) s.push(q); } return s.slice(0, n);
   }
   // where each unit of a group ends up: [[unit, tile x, tile y], ...]. A group keeps its shape, so it arrives side by side instead of
@@ -90,7 +145,7 @@ export class Game {
     us = us.filter((u) => u.hp > 0); if (!us.length || this.over) return; const E = this.base[1 - us[0].team], raid = hyp(E.x - x, E.y - y) < 1.3;
     for (const [b, gx, gy] of this.plan(us, x, y)) { const R = this.R;
       // running from a fight: a unit hurt or fighting a moment ago, sent away from its enemy, gets a short burst of speed
-      if (R.runT && this.t - (b.runAt ?? -99) > R.runCd && (this.t - b.hurtT < 1.5 || b.foe)) { const e = this.units.find((q) => q.id === b.foe) || b.lastBy, w = next(field(gx, gy), Math.floor(b.x), Math.floor(b.y));
+      if (R.runT && this.t - (b.runAt ?? -99) > R.runCd && (this.t - b.hurtT < 1.5 || b.foe)) { const e = this.units.find((q) => q.id === b.foe) || b.lastBy, w = next(field(gx, gy), Math.floor(b.x), Math.floor(b.y), b.team);
         if (e && w && angle(atan2(w[1] + 0.5 - b.y, w[0] + 0.5 - b.x), atan2(e.y - b.y, e.x - b.x)) > 1.75) { b.runAt = this.t; b.run = this.t + R.runT; this.ev.push({ k: 'dash', u: b }); } }
       b.mark = null; b.gx = gx; b.gy = gy; b.go = true; b.ordT = this.t; b.raid = raid; }
     if (!quiet) this.ev.push({ k: 'order', team: us[0].team });
@@ -129,25 +184,25 @@ export class Game {
     const n = this.t < R.late ? 0 : 1 + Math.floor((this.t - R.late) / R.every); if (n > (this.crumbled || 0)) { this.crumbled = n; let any = false; for (const b of this.base) { const h = Math.ceil(b.hp / R.heart - 1e-6); if (h > 1) { b.hp -= R.heart; any = true; } } if (any) this.ev.push({ k: 'crumble', last: this.hearts(0) === 1 && this.hearts(1) === 1 }); }
     if (R.drain && this.t >= R.late) { const o = [0, 1].map((t) => this.towers.filter((w) => w.own === t).length); if (o[0] !== o[1]) { this.hurtBase(o[0] > o[1] ? 1 : 0, R.drain * dt, null); if (this.over) return; } } // late on, holding more towers wears the other base down
     for (const w of this.towers) { const n = [0, 1].map((t) => this.alive(t).filter((u) => hyp(u.x - w.x, u.y - w.y) < 0.9).length); for (const t of [0, 1]) if (n[t] && !n[1 - t] && w.own !== t) { if (w.by !== t) { w.by = t; w.p = 0; } w.p += dt / R.take; if (w.p >= 1) { w.own = t; w.p = 0; this.ev.push({ k: 'tower', team: t, w }); } } if (!n[0] && !n[1]) w.p = 0; }
-    const L = this.units.filter((u) => u.hp > 0);
-    for (const u of L) {
+    const L = this.units.filter((u) => u.hp > 0); this.flip = !this.flip; // every other step, go through the units the other way round, so no side always shoots first
+    for (const u of this.flip ? [...L].reverse() : L) {
       u.cd -= dt; u.px0 = u.x; u.py0 = u.y; if (u.kx || u.ky) { this.move(u, u.kx * dt, u.ky * dt); const k = Math.max(0, 1 - dt * 4); u.kx *= k; u.ky *= k; if (hyp(u.kx, u.ky) < 0.2) u.kx = u.ky = 0; } if (u.stun > 0) { u.stun -= dt; u.foe = null; u.moving = false; continue; }
       let mk = u.mark ? L.find((e) => e.id === u.mark && e.hp > 0 && e.seen[u.team]) : null;
       if (u.mark && !mk) { u.mark = null; u.gx = Math.max(0, Math.min(W - 1, Math.floor(u.x))); u.gy = Math.max(0, Math.min(H - 1, Math.floor(u.y))); } // gone: stay here
       if (mk && hyp(mk.x - u.x, mk.y - u.y) > R.range) { // walk up to the marked enemy, ignoring the rest
-        const n = next(field(Math.floor(mk.x), Math.floor(mk.y)), Math.floor(u.x), Math.floor(u.y)), x = n ? n[0] + 0.5 : mk.x, y = n ? n[1] + 0.5 : mk.y, d = hyp(x - u.x, y - u.y) || 1, a = atan2(y - u.y, x - u.x), da = ((a - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI;
+        const n = next(field(Math.floor(mk.x), Math.floor(mk.y)), Math.floor(u.x), Math.floor(u.y), u.team), x = n ? n[0] + 0.5 : mk.x, y = n ? n[1] + 0.5 : mk.y, d = hyp(x - u.x, y - u.y) || 1, a = atan2(y - u.y, x - u.x), da = ((a - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI;
         u.face += Math.max(-5 * dt, Math.min(5 * dt, da)); u.foe = null; u.atB = false; u.moving = true; this.move(u, ((x - u.x) / d) * R.speed * dt, ((y - u.y) / d) * R.speed * dt); continue;
       }
       // standing still: step up to an enemy you can see nearby, then walk back to your post
       let prey = null; if (!u.go) { let pd = R.chase; for (const e of L) if (e.team !== u.team && e.hp > 0 && e.seen[u.team]) { const d = hyp(e.x - u.x, e.y - u.y); if (d < pd && hyp(e.x - u.gx - 0.5, e.y - u.gy - 0.5) < R.chase + 0.8) { pd = d; prey = e; } } if (!prey && hyp(u.gx + 0.5 - u.x, u.gy + 0.5 - u.y) > 0.6) u.go = true; }
-      const way = u.go ? next(field(u.gx, u.gy), Math.floor(u.x), Math.floor(u.y)) : null, tx = way ? way[0] + 0.5 : u.gx + 0.5, ty = way ? way[1] + 0.5 : u.gy + 0.5, dir = atan2(ty - u.y, tx - u.x);
+      const way = u.go ? next(field(u.gx, u.gy), Math.floor(u.x), Math.floor(u.y), u.team) : null, tx = way ? way[0] + 0.5 : u.gx + 0.5, ty = way ? way[1] + 0.5 : u.gy + 0.5, dir = atan2(ty - u.y, tx - u.x);
       // who to shoot: keep the current target, else the nearest. Moving units fight whatever is in front of them; sent away, they do not turn round
       let foe = mk, fd = 1e9; if (!mk) for (const e of L) if (e.team !== u.team && e.hp > 0) { const d = hyp(e.x - u.x, e.y - u.y); if (d > R.range || (u.go && angle(atan2(e.y - u.y, e.x - u.x), dir) > 1.75)) continue;
                 const s = d - (u.foe === e.id ? 0.5 : 0) - (this.types ? (mult(u.type, e.type) - 1) * 0.5 : 0); if (s < fd) { fd = s; foe = e; } }
       const B = this.base[1 - u.team]; let atB = false; if (!mk && (!foe || u.raid) && hyp(B.x - u.x, B.y - u.y) < R.range + 0.35 && (!u.go || angle(atan2(B.y - u.y, B.x - u.x), dir) < 1.75)) atB = true; if (atB) foe = null; // sent at the base: hit the base, whoever is shooting
       const tgt = foe || (atB ? B : null); u.foe = foe ? foe.id : null; u.atB = atB; const want = tgt ? atan2(tgt.y - u.y, tgt.x - u.x) : u.go ? dir : u.face, da = ((want - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI; u.face += Math.max(-5 * dt, Math.min(5 * dt, da));
       if (tgt) { u.moving = false; u.gave = foe || atB ? this.t : u.gave; if (u.cd <= 0 && Math.abs(da) < 0.6) { u.cd = R.rate * (0.94 + this.rnd() * 0.12); u.atkT = this.t; const D = R.dmg * R.rate; this.ev.push({ k: 'shot', u, e: tgt }); if (foe) this.hurt(foe, D, u, mult(u.type, foe.type), angle(atan2(u.y - foe.y, u.x - foe.x), foe.face) > R.arc); else this.hurtBase(1 - u.team, D, u); if (this.over) return; } continue; }
-      if (prey) { const n = next(field(Math.floor(prey.x), Math.floor(prey.y)), Math.floor(u.x), Math.floor(u.y)), x = n ? n[0] + 0.5 : prey.x, y = n ? n[1] + 0.5 : prey.y, d = hyp(x - u.x, y - u.y) || 1; u.moving = true; this.move(u, ((x - u.x) / d) * R.speed * dt, ((y - u.y) / d) * R.speed * dt); continue; }
+      if (prey) { const n = next(field(Math.floor(prey.x), Math.floor(prey.y)), Math.floor(u.x), Math.floor(u.y), u.team), x = n ? n[0] + 0.5 : prey.x, y = n ? n[1] + 0.5 : prey.y, d = hyp(x - u.x, y - u.y) || 1; u.moving = true; this.move(u, ((x - u.x) / d) * R.speed * dt, ((y - u.y) / d) * R.speed * dt); continue; }
       u.moving = u.go; if (u.go) { const d = hyp(tx - u.x, ty - u.y), s = R.speed * (u.run > this.t ? R.runBoost : 1) * dt; if (!way && d < 0.08) { u.go = u.moving = false; } else this.move(u, ((tx - u.x) / (d || 1)) * Math.min(s, d), ((ty - u.y) / (d || 1)) * Math.min(s, d)); }
     }
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j], dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy) || 0.01, m = a.team === b.team ? 0.8 : 0.95; if (d < m) { const p = (m - d) * 0.5 * Math.min(1, dt * 9), side = d < 0.05 ? (a.id % 2 ? 1 : -1) : 0; this.move(a, (-dx / d) * p - side * p, (-dy / d) * p); this.move(b, (dx / d) * p + side * p, (dy / d) * p); } }
