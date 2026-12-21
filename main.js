@@ -68,12 +68,12 @@ const at = (x, y, r) => { let b = null, bd = r; for (const u of mine()) { const 
 const foeAt = (x, y, r = Math.max(26, C * 0.6)) => { let b = null, bd = r; for (const u of sim.units) if (u.team !== me && u.hp > 0 && u.seen[me]) { const d = hyp(sx(u.x, u.y) - x, sy(u.x, u.y) - y); if (d < bd) { bd = d; b = u; } } return b; };
 // every order is plain data: run at once against the computer, or sent so both devices run it on the same step
 const act = (cmd) => (link ? link.order(cmd) : run(sim, me, cmd));
-function focus(us, e) { if (!us.length) return; act(['hit', us.map((u) => u.id), e.id]); parts.push({ k: 'ring', x: e.x, y: e.y, t: 0, T: 0.45, r: 1.1, c: '#ff5a4e' }); st.orders++; st.focused = true; audio.play('attack'); }
+function focus(us, e) { if (!us.length) return; act(['hit', us.map((u) => u.id), e.id]); st.sent = true; parts.push({ k: 'ring', x: e.x, y: e.y, t: 0, T: 0.45, r: 1.1, c: '#ff5a4e' }); st.orders++; st.focused = true; audio.play('attack'); }
 // a drop or tap on an enemy you can see focuses fire on it; anywhere else is a move
 const onBase = (x, y) => { const b = sim.base[1 - me]; return Math.abs(sx(b.x, b.y) - x) < C * 0.9 && Math.abs(sy(b.x, b.y) - y) < C * 0.9; };
-function hitBase(us) { if (!us.length) return; const b = sim.base[1 - me]; act(['hit', us.map((u) => u.id), -1]); parts.push({ k: 'ring', x: b.x, y: b.y, t: 0, T: 0.45, r: 1.6, c: '#ff5a4e' }); st.orders++; st.took = true; audio.play('attack'); }
+function hitBase(us) { if (!us.length) return; const b = sim.base[1 - me]; act(['hit', us.map((u) => u.id), -1]); st.sent = true; parts.push({ k: 'ring', x: b.x, y: b.y, t: 0, T: 0.45, r: 1.6, c: '#ff5a4e' }); st.orders++; st.took = true; audio.play('attack'); }
 const aimAt = (us, x, y) => { if (onBase(x, y)) return hitBase(us); const e = foeAt(x, y); if (e) focus(us, e); else send(us, toMap(x, y)); };
-function send(us, p) { if (!us.length) return; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); const E = sim.base[1 - me]; if (hyp(E.x - p.x, E.y - p.y) < 1.1) { p.x = E.x; p.y = E.y; } for (const [, gx, gy] of sim.plan(us, p.x, p.y)) parts.push({ k: 'ring', x: gx + 0.5, y: gy + 0.5, t: 0, T: 0.4, r: 0.5, c: YOU }); act(['go', us.map((u) => u.id), p.x, p.y]); st.orders++; audio.play('ack'); }
+function send(us, p) { if (!us.length) return; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); const E = sim.base[1 - me]; if (hyp(E.x - p.x, E.y - p.y) < 1.1) { p.x = E.x; p.y = E.y; } for (const [, gx, gy] of sim.plan(us, p.x, p.y)) parts.push({ k: 'ring', x: gx + 0.5, y: gy + 0.5, t: 0, T: 0.4, r: 0.5, c: YOU }); act(['go', us.map((u) => u.id), p.x, p.y]); st.sent = true; st.orders++; audio.play('ack'); }
 // Four control profiles to compare. They share: tap ground or an enemy to send what is picked, double-tap a unit for its group,
 // two-finger tap to drop the picks, and holding one unit while a second finger taps others to add them.
 const CTL = {
@@ -84,7 +84,7 @@ const CTL = {
   lasso: { name: 'Lasso', tip: 'Draw round your units (or swipe across them) to pick them, then tap where they go',
     help: ['Draw a loop round units, or swipe a line across them, to pick them', 'Drag a picked unit to move all your picks. Drag any other unit to move just it'] },
   tap: { name: 'Tap', tip: 'Tap units to pick them, then tap where they go. Hold a unit to pick only it',
-    help: ['Tap units to pick or unpick them, then tap where they go. Picks stay picked', 'Hold a unit to pick only it', 'Drag anywhere to pick everything in the box'] },
+    help: ['Tap units to pick them, then tap where they go. Tap the ground again to re-send them; the next unit you tap starts a new pick', 'Hold a unit to pick only it', 'Drag anywhere to pick everything in the box'] },
 };
 const KEYS = Object.keys(CTL), HOLD = 0.32;
 let ctl = new URLSearchParams(location.search).get('ctl'); if (!CTL[ctl]) ctl = store.get('ctl', 'sweep'); if (!CTL[ctl]) ctl = 'sweep';
@@ -104,12 +104,13 @@ function inLasso(d) {
 }
 function tapUnit(d, e) { // a tap on one of your units, in any profile
   const dbl = now - (st.tapT ?? -9) < 0.4 && st.tapU === d.u.id; st.tapT = dbl ? -9 : now; st.tapU = d.u.id;
-  if (dbl) { const c = d.u, us = types ? mine().filter((u) => u.type === c.type) : clump(c); sel = ids(us); flash(us); st.grouped = true; audio.play('plan'); say(types ? `Every ${NAME[c.type].toLowerCase()} picked up. Tap where they go` : `${sel.size} touching units picked up. Tap where they go`, 2.2); return; }
-  if (!d.touch && !e.shiftKey && ctl !== 'tap') { sel.clear(); sel.add(d.u.id); } else if (sel.has(d.u.id)) sel.delete(d.u.id); else sel.add(d.u.id); audio.play('click');
+  if (dbl) { const c = d.u, us = types ? mine().filter((u) => u.type === c.type) : clump(c); sel = ids(us); st.sent = false; flash(us); st.grouped = true; audio.play('plan'); say(types ? `Every ${NAME[c.type].toLowerCase()} picked up. Tap where they go` : `${sel.size} touching units picked up. Tap where they go`, 2.2); return; }
+  if (st.sent && !e.shiftKey) { st.sent = false; sel = new Set([d.u.id]); } // the first tap after an order starts a new pick
+  else if (!d.touch && !e.shiftKey && ctl !== 'tap') { sel.clear(); sel.add(d.u.id); } else if (sel.has(d.u.id)) sel.delete(d.u.id); else sel.add(d.u.id); audio.play('click');
 }
 function holdCheck() { // called every frame: a finger held still on a unit
   const d = drag; if (!d || d.k !== 'units' || d.on || d.held || (ctl !== 'hold' && ctl !== 'tap') || now - d.t0 < HOLD) return; d.held = true; const u = d.u;
-  if (ctl === 'tap') { sel = new Set([u.id]); flash([u]); audio.play('plan'); say('Just this one picked', 1.4); return; }
+  if (ctl === 'tap') { sel = new Set([u.id]); st.sent = false; flash([u]); audio.play('plan'); say('Just this one picked', 1.4); return; }
   const us = sel.has(u.id) ? picked() : clump(u); d.set = ids(us); flash(us); audio.play('plan');
 }
 const fingers = new Map(); // pointers down right now
@@ -138,14 +139,14 @@ cv.addEventListener('pointerup', (e) => {
   if (!e.isPrimary) return; const d = drag; drag = null; if (!d || !playing || sim.over) return;
   if (d.k === 'units') {
     if (d.on) { aimAt(mine().filter((u) => d.set.has(u.id)), e.clientX, e.clientY); if (ctl === 'sweep') { if (d.touch) sel.clear(); else sel = d.set; } }
-    else if (d.held) { if (ctl === 'hold') { sel = d.set; say(`${sel.size} picked. Tap where they go`, 1.6); } }
-    else if (d.chord) sel = d.set;
+    else if (d.held) { if (ctl === 'hold') { sel = d.set; st.sent = false; say(`${sel.size} picked. Tap where they go`, 1.6); } }
+    else if (d.chord) { sel = d.set; st.sent = false; }
     else tapUnit(d, e);
-  } else if (d.on) { const us = d.k === 'box' ? inBox(d) : inLasso(d); sel = e.shiftKey ? new Set([...sel, ...ids(us)]) : ids(us); if (sel.size) audio.play('click'); }
+  } else if (d.on) { const us = d.k === 'box' ? inBox(d) : inLasso(d); sel = e.shiftKey ? new Set([...sel, ...ids(us)]) : ids(us); st.sent = false; if (sel.size) audio.play('click'); }
   else if (picked().length) { aimAt(picked(), e.clientX, e.clientY); if (d.touch && !sticky()) sel.clear(); }
 });
 cv.addEventListener('pointercancel', (e) => { fingers.delete(e.pointerId); drag = null; }); cv.addEventListener('contextmenu', (e) => e.preventDefault());
-const all = () => { if (picked().length) sel.clear(); else { sel = ids(mine()); if (sel.size && !st.allHint) { st.allHint = 1; say('Now tap where they should go', 2.5); } } audio.play('click'); };
+const all = () => { if (picked().length) sel.clear(); else { sel = ids(mine()); st.sent = false; if (sel.size && !st.allHint) { st.allHint = 1; say('Now tap where they should go', 2.5); } } audio.play('click'); };
 function pickType(k) { act(['make', k]); st.pick = k; st.built = true; audio.play('click'); hud(true); }
 $('bot').onclick = (e) => { const b = e.target.closest('button'); if (!b || paused || sim.over) return; if (b.dataset.k === 'all') all(); else pickType(b.dataset.k); };
 addEventListener('keydown', (e) => { if (!playing || e.metaKey || e.ctrlKey || e.repeat) return; const k = e.key.toLowerCase(); if (k === 'escape') pause(); else if (paused || sim.over) return; else if (k === 'a' || k === ' ') { e.preventDefault(); all(); } else if (types && '123'.includes(k)) pickType(TYPES[+k - 1]); });
