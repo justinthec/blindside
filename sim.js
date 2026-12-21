@@ -155,6 +155,7 @@ export class Game {
     us = us.filter((u) => u.hp > 0 && u.team !== e.team); if (!us.length || this.over || e.hp <= 0 || !e.seen[us[0].team]) return;
     for (const u of us) { u.mark = e.id; u.go = false; u.raid = false; u.ordT = this.t; } this.ev.push({ k: 'order', team: us[0].team, focus: e });
   }
+  focusBase(us) { us = us.filter((u) => u.hp > 0); if (!us.length || this.over) return; for (const u of us) { u.mark = -1; u.go = false; u.raid = true; u.ordT = this.t; } this.ev.push({ k: 'order', team: us[0].team }); }
   eyes(t) { const e = this.alive(t).map((u) => [u.x, u.y, this.R.sight]); e.push([this.base[t].x, this.base[t].y, this.R.baseSight]); for (const w of this.towers) if (w.own === t) e.push([w.x, w.y, this.R.towerSight]); return e; }
   lit(t, x, y) { return this.E[t].some((e) => hyp(e[0] - x, e[1] - y) < e[2]); }
   see() {
@@ -187,19 +188,20 @@ export class Game {
     const L = this.units.filter((u) => u.hp > 0); this.flip = !this.flip; // every other step, go through the units the other way round, so no side always shoots first
     for (const u of this.flip ? [...L].reverse() : L) {
       u.cd -= dt; u.px0 = u.x; u.py0 = u.y; if (u.kx || u.ky) { this.move(u, u.kx * dt, u.ky * dt); const k = Math.max(0, 1 - dt * 4); u.kx *= k; u.ky *= k; if (hyp(u.kx, u.ky) < 0.2) u.kx = u.ky = 0; } if (u.stun > 0) { u.stun -= dt; u.foe = null; u.moving = false; continue; }
-      let mk = u.mark ? L.find((e) => e.id === u.mark && e.hp > 0 && e.seen[u.team]) : null;
-      if (u.mark && !mk) { u.mark = null; u.gx = Math.max(0, Math.min(W - 1, Math.floor(u.x))); u.gy = Math.max(0, Math.min(H - 1, Math.floor(u.y))); } // gone: stay here
-      if (mk && hyp(mk.x - u.x, mk.y - u.y) > R.range) { // walk up to the marked enemy, ignoring the rest
-        const n = next(field(Math.floor(mk.x), Math.floor(mk.y)), Math.floor(u.x), Math.floor(u.y), u.team), x = n ? n[0] + 0.5 : mk.x, y = n ? n[1] + 0.5 : mk.y, d = hyp(x - u.x, y - u.y) || 1, a = atan2(y - u.y, x - u.x), da = ((a - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI;
+      const toB = u.mark === -1; let mk = u.mark > 0 ? L.find((e) => e.id === u.mark && e.hp > 0 && e.seen[u.team]) : null; // mark -1: their base
+      if (u.mark > 0 && !mk) { u.mark = null; u.gx = Math.max(0, Math.min(W - 1, Math.floor(u.x))); u.gy = Math.max(0, Math.min(H - 1, Math.floor(u.y))); } // gone: stay here
+      const tg = toB ? this.base[1 - u.team] : mk;
+      if (tg && hyp(tg.x - u.x, tg.y - u.y) > R.range + (toB ? 0.35 : 0)) { // walk up to the marked enemy or base, ignoring the rest
+        const n = next(field(Math.floor(tg.x), Math.floor(tg.y)), Math.floor(u.x), Math.floor(u.y), u.team), x = n ? n[0] + 0.5 : tg.x, y = n ? n[1] + 0.5 : tg.y, d = hyp(x - u.x, y - u.y) || 1, a = atan2(y - u.y, x - u.x), da = ((a - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI;
         u.face += Math.max(-5 * dt, Math.min(5 * dt, da)); u.foe = null; u.atB = false; u.moving = true; this.move(u, ((x - u.x) / d) * R.speed * dt, ((y - u.y) / d) * R.speed * dt); continue;
       }
       // standing still: step up to an enemy you can see nearby, then walk back to your post
       let prey = null; if (!u.go) { let pd = R.chase; for (const e of L) if (e.team !== u.team && e.hp > 0 && e.seen[u.team]) { const d = hyp(e.x - u.x, e.y - u.y); if (d < pd && hyp(e.x - u.gx - 0.5, e.y - u.gy - 0.5) < R.chase + 0.8) { pd = d; prey = e; } } if (!prey && hyp(u.gx + 0.5 - u.x, u.gy + 0.5 - u.y) > 0.6) u.go = true; }
       const way = u.go ? next(field(u.gx, u.gy), Math.floor(u.x), Math.floor(u.y), u.team) : null, tx = way ? way[0] + 0.5 : u.gx + 0.5, ty = way ? way[1] + 0.5 : u.gy + 0.5, dir = atan2(ty - u.y, tx - u.x);
       // who to shoot: keep the current target, else the nearest. Moving units fight whatever is in front of them; sent away, they do not turn round
-      let foe = mk, fd = 1e9; if (!mk) for (const e of L) if (e.team !== u.team && e.hp > 0) { const d = hyp(e.x - u.x, e.y - u.y); if (d > R.range || (u.go && angle(atan2(e.y - u.y, e.x - u.x), dir) > 1.75)) continue;
+      let foe = mk, fd = 1e9; if (!mk && !toB) for (const e of L) if (e.team !== u.team && e.hp > 0) { const d = hyp(e.x - u.x, e.y - u.y); if (d > R.range || (u.go && angle(atan2(e.y - u.y, e.x - u.x), dir) > 1.75)) continue;
                 const s = d - (u.foe === e.id ? 0.5 : 0) - (this.types ? (mult(u.type, e.type) - 1) * 0.5 : 0); if (s < fd) { fd = s; foe = e; } }
-      const B = this.base[1 - u.team]; let atB = false; if (!mk && (!foe || u.raid) && hyp(B.x - u.x, B.y - u.y) < R.range + 0.35 && (!u.go || angle(atan2(B.y - u.y, B.x - u.x), dir) < 1.75)) atB = true; if (atB) foe = null; // sent at the base: hit the base, whoever is shooting
+      const B = this.base[1 - u.team]; let atB = toB; if (!mk && !toB && (!foe || u.raid) && hyp(B.x - u.x, B.y - u.y) < R.range + 0.35 && (!u.go || angle(atan2(B.y - u.y, B.x - u.x), dir) < 1.75)) atB = true; if (atB) foe = null; // sent at the base: hit the base, whoever is shooting
       const tgt = foe || (atB ? B : null); u.foe = foe ? foe.id : null; u.atB = atB; const want = tgt ? atan2(tgt.y - u.y, tgt.x - u.x) : u.go ? dir : u.face, da = ((want - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI; u.face += Math.max(-5 * dt, Math.min(5 * dt, da));
       if (tgt) { u.moving = false; u.gave = foe || atB ? this.t : u.gave; if (u.cd <= 0 && Math.abs(da) < 0.6) { u.cd = R.rate * (0.94 + this.rnd() * 0.12); u.atkT = this.t; const D = R.dmg * R.rate; this.ev.push({ k: 'shot', u, e: tgt }); if (foe) this.hurt(foe, D, u, mult(u.type, foe.type), angle(atan2(u.y - foe.y, u.x - foe.x), foe.face) > R.arc); else this.hurtBase(1 - u.team, D, u); if (this.over) return; } continue; }
       if (prey) { const n = next(field(Math.floor(prey.x), Math.floor(prey.y)), Math.floor(u.x), Math.floor(u.y), u.team), x = n ? n[0] + 0.5 : prey.x, y = n ? n[1] + 0.5 : prey.y, d = hyp(x - u.x, y - u.y) || 1; u.moving = true; this.move(u, ((x - u.x) / d) * R.speed * dt, ((y - u.y) / d) * R.speed * dt); continue; }

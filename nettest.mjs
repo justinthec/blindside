@@ -7,7 +7,7 @@ const N = +((globalThis.process && process.argv[2]) || 6);
 const rng = (s) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 // a computer player that only gives orders as data, and rolls its own dice so the match's dice stay the same on both copies
 function player(sim, team, skill, seed, out) {
-  const r = rng(seed), view = new Proxy(sim, { get: (t, k) => (k === 'rnd' ? r : k === 'order' ? (us, x, y) => { const e = sim.units.find((q) => q.team !== team && q.hp > 0 && q.seen[team] && Math.hypot(q.x - x, q.y - y) < 2); out(e && r() < 0.5 ? ['hit', us.map((u) => u.id), e.id] : ['go', us.map((u) => u.id), x, y]); } : t[k]) }), b = new Bot(view, team, skill);
+  const r = rng(seed), view = new Proxy(sim, { get: (t, k) => (k === 'rnd' ? r : k === 'order' ? (us, x, y) => { const e = sim.units.find((q) => q.team !== team && q.hp > 0 && q.seen[team] && Math.hypot(q.x - x, q.y - y) < 2); const B = sim.base[1 - team]; out(Math.hypot(B.x - x, B.y - y) < 1 && r() < 0.5 ? ['hit', us.map((u) => u.id), -1] : e && r() < 0.5 ? ['hit', us.map((u) => u.id), e.id] : ['go', us.map((u) => u.id), x, y]); } : t[k]) }), b = new Bot(view, team, skill);
   return () => { const was = sim.base[team].next; b.step(STEP); const now = sim.base[team].next; if (now !== was) { sim.base[team].next = was; out(['make', now]); } };
 }
 let all = 2166136261; const fold = (v) => (all = Math.imul(all ^ v, 16777619) >>> 0);
