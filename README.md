@@ -1,0 +1,22 @@
+# Blindside
+
+A one-screen strategy game with fog of war, for phone and computer. Send your units where the enemy isn't looking, and destroy their base.
+
+Play: https://www.jchan.me/blindside/
+
+- **One unit**: every unit is the same; it's all about where you send them.
+- **Counters**: red beats green, green beats blue, blue beats red. Scout, then build the answer.
+- Play against the computer (Easy, Normal, Hard) or a friend: tap **Friend**, send the link, and when they open it you can invite each other to a match. No accounts.
+
+## How two-player works
+
+Only orders travel between the two browsers, never the state of the battle. Both run the same orders on the same step, and the rules give the same result on every device (`sim.js`, `link.js`). Players connect directly, browser to browser, through [PeerJS](https://peerjs.com) and its free public servers (`net.js`). When the game runs as a Claude artifact, it uses the artifact's live room instead.
+
+## Files
+
+- `index.html`, `main.js`: the page, drawing and controls
+- `sim.js`: the rules; `bot.js`: the computer player; `sound.js`: sound
+- `link.js`: keeps two copies of a match in step; `net.js`, `lobby.js`: finding the other player
+- `test.mjs`, `nettest.mjs`: balance and two-player tests, run with `node test.mjs` and `node nettest.mjs`
+
+Plain JavaScript modules, no build step. To try it locally, serve the folder (for example `python3 -m http.server`) and open `index.html`. Two tabs of one browser can play each other there; add `?p2p` to the address to use the direct connection instead.

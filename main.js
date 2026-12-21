@@ -1,0 +1,205 @@
+// Screen, controls and frame loop. The rules are in sim.js, the opponent in bot.js.
+import { Game, W, H, R, MAP, TYPES, BEATS, LOSES, BASES, mult, route } from './sim.js';
+import { Bot } from './bot.js';
+import { Sound } from './sound.js';
+import { run, Link } from './link.js';
+import { Net, GRACE, linkCode } from './net.js';
+import { initLobby } from './lobby.js';
+
+const $ = (id) => document.getElementById(id), hyp = Math.hypot, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), DT = 1 / 30;
+const YOU = '#ffd21f', FOE = '#b45cff', COL = { blade: '#ff4136', cannon: '#2fd35f', shield: '#3d8bff' }, NAME = { blade: 'Red', cannon: 'Green', shield: 'Blue' }, INK = '#12141c';
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('blindside-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('blindside-' + k, JSON.stringify(v)); } catch { /* private window */ } } };
+const cv = $('c'), g = cv.getContext('2d'), fog = document.createElement('canvas'), fx = fog.getContext('2d'), audio = new Sound(store.get('sfx', true), store.get('music', true));
+let sim, bots = [], playing = false, paused = false, types = false, diff = store.get('diff', 1), acc = 0, last = 0, now = 0, slow = 0, shake = 0, sayT = 0, hudT = 0, st = {}, parts = [], sel = new Set(), drag = null, mouse = null;
+let C = 40, ox = 0, oy = 0, land = false, dpr = 1, me = 0, net = null, link = null, catching = false, again = false;
+const side = (t) => (t === me ? YOU : FOE); // you are always yellow, whichever side of the map you are on
+
+/* ---------- map <-> screen: your base is at the bottom, or on the left when the screen is wide ---------- */
+// the second player of a linked match sees the map turned round, so both see their own base at the bottom (the map is the same both ways)
+const vx = (x) => (me ? W - x : x), vy = (y) => (me ? H - y : y);
+const sx = (x, y) => (land ? ox + (H - vy(y)) * C : ox + vx(x) * C), sy = (x, y) => (land ? oy + vx(x) * C : oy + vy(y) * C);
+const toMap = (px, py) => { const v = land ? { x: (py - oy) / C, y: H - (px - ox) / C } : { x: (px - ox) / C, y: (py - oy) / C }; return me ? { x: W - v.x, y: H - v.y } : v; };
+const turn = (a) => (land ? a + Math.PI / 2 : a) + (me ? Math.PI : 0); // a map direction, as drawn
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; land = innerWidth > innerHeight * 1.05; const low = land && innerHeight <= 520;
+  const s = getComputedStyle($('top')), t = parseFloat(s.top) + 52 || 58, b = low ? 6 : 84, r = low ? 100 : 6, w = innerWidth - 6 - r, h = innerHeight - t - b; C = Math.min(w / (land ? H : W), h / (land ? W : H)); ox = 6 + (w - C * (land ? H : W)) / 2; oy = t + (h - C * (land ? W : H)) * (land ? 0.5 : 0.25);
+}
+addEventListener('resize', resize);
+
+/* ---------- match ---------- */
+function start(t, seed = (Math.random() * 1e9) | 0, skill = diff, n = null) {
+  net = n; me = n ? n.me : 0; types = !!t; sim = new Game(types, seed); bots = n ? [] : [new Bot(sim, 1, skill)]; link = n ? new Link(sim, me, (m) => n.send(m), n.notes) : null; if (n) n.open(); again = false; dlgOpen = false; playing = true; lob.busy(true); paused = false; acc = last = slow = 0; sel.clear(); drag = null; parts = []; st = { kills: 0, lost: 0, hits: 0, back: 0, orders: 0, low: 0, done: new Set() };
+  for (const d of ['menu', 'dlg']) $(d).classList.add('hide'); $('hud').classList.remove('hide');
+  $('bot').innerHTML = (types ? TYPES.map((k) => `<button class="ty ${k}" data-k="${k}">${NAME[k]}<span>beats <i style="background:${COL[BEATS[k]]}"></i></span></button>`).join('') : '') + '<button data-k="all">Select<br>all</button>';
+  resize(); hud(true); audio.scene('match'); call(n ? 'Destroy their base' : 'Destroy their base'); audio.play('fight'); say('');
+}
+let friendOn = store.get('friend', false) || !!linkCode(); // opened from a friend's link: Friend is already chosen
+function menu() { if (net) net.bye(); net = link = null; me = 0; lob.busy(false); playing = false; paused = false; demo(); $('hud').classList.add('hide'); $('dlg').classList.add('hide'); $('menu').classList.remove('hide'); audio.scene('menu'); opp(); resize(); }
+function demo() { sim = new Game(true, 5); bots = [new Bot(sim, 0, 1), new Bot(sim, 1, 1)]; sel.clear(); parts = []; } // two computer players behind the menu
+function opp() { for (const b of $('diff').children) b.setAttribute('aria-pressed', b.dataset.d === 'f' ? friendOn : !friendOn && +b.dataset.d === diff); lob.redraw(); }
+function call(t) { const c = $('call'); c.textContent = t; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); }
+function say(t, sec = 3) { const e = $('say'); if (e.textContent !== t) e.textContent = t; e.classList.toggle('hide', !t); sayT = t ? sec : 0; }
+function hud(force) {
+  if (!force && now - hudT < 0.1) return; hudT = now; for (const t of [0, 1]) { const n = sim.alive(t ^ me).length, e = $('a' + t); if (e.dataset.n !== String(n)) { e.dataset.n = n; e.innerHTML = Array.from({ length: Math.max(R.cap, n) }, (_, i) => `<i class="${(t ? i < n : i >= Math.max(R.cap, n) - n) ? 'f' : ''}"></i>`).join(''); } }
+  const left = Math.max(0, R.late - sim.t), lastH = sim.hearts(0) === 1 && sim.hearts(1) === 1; $('time').textContent = left ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : lastH ? 'Next hit wins' : 'Crumbling'; $('time').classList.toggle('hot', left < 20);
+  for (const b of $('bot').children) if (b.dataset.k !== 'all') b.setAttribute('aria-pressed', (st.pick || sim.base[me].next) === b.dataset.k);
+}
+// one hint at a time, each shown until you have done it once
+const HINTS = [
+  { id: 'move', when: () => true, t: 'Drag a unit to move it. Drag through others to bring them along', done: () => st.orders > 0, art: 1 },
+  { id: 'build', when: () => types, t: 'Tap the colour your base builds next', done: () => st.built, sec: 12 },
+  { id: 'eye', when: () => sim.t > 4, t: 'The eyes light up the dark. Stand on one to take it', done: () => sim.towers.some((w) => w.own === me), sec: 14 },
+  { id: 'back', when: () => sim.units.some((u) => u.team === me && u.foe), t: 'The white plate guards the front. Hits from behind do double damage', done: () => st.back > 0, sec: 8 },
+  { id: 'group', when: () => sim.t > 18 && mine().length >= 4, t: 'Double-tap a unit to pick up its whole group', done: () => st.grouped, sec: 10 },
+  { id: 'slip', when: () => sim.t > 35, t: 'Units slip past enemies that are busy fighting. Pin them, then go round', done: () => false, sec: 7 },
+  { id: 'base', when: () => sim.t > 50 && sim.alive(me).length > sim.alive(1 - me).length, t: 'You have more units right now. Drag them onto the enemy base!', done: () => st.took, sec: 9 },
+];
+function coach(dt) { const h = HINTS.find((q) => !st.done.has(q.id) && !store.get('h-' + q.id) && q.when()); st.hint = h; if (!h || (sayT > 0 && st.say !== h.id)) return; if (h.done()) { st.done.add(h.id); store.set('h-' + h.id, 1); st.say = null; say(''); return; } st.hs = st.say === h.id ? st.hs + dt : 0; st.say = h.id; say(h.t, 0.3); if (h.sec && st.hs > h.sec) { st.done.add(h.id); st.say = null; } }
+
+/* ---------- controls ---------- */
+const mine = () => sim.alive(me), picked = () => mine().filter((u) => sel.has(u.id));
+const at = (x, y, r) => { let b = null, bd = r; for (const u of mine()) { const d = hyp(sx(u.x, u.y) - x, sy(u.x, u.y) - y); if (d < bd) { bd = d; b = u; } } return b; };
+// every order is plain data: run at once against the computer, or sent so both devices run it on the same step
+const act = (cmd) => (link ? link.order(cmd) : run(sim, me, cmd));
+function send(us, p) { if (!us.length) return; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); const E = sim.base[1 - me]; if (hyp(E.x - p.x, E.y - p.y) < 1.1) { p.x = E.x; p.y = E.y; } for (const q of sim.slots(p.x, p.y, us.length, us)) parts.push({ k: 'ring', x: q[1] + 0.5, y: q[2] + 0.5, t: 0, T: 0.4, r: 0.5, c: YOU }); act(['go', us.map((u) => u.id), p.x, p.y]); st.orders++; audio.play('ack'); }
+cv.addEventListener('pointerdown', (e) => {
+  audio.init(); if (!playing || paused || sim.over || !e.isPrimary) return; try { cv.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ } const x = e.clientX, y = e.clientY, B = sim.base[me]; if (e.button === 2) { send(picked(), toMap(x, y)); return; }
+  const u = at(x, y, Math.max(30, C * 0.7)), d = (drag = { x, y, sx: x, sy: y, on: false, set: null, touch: e.pointerType !== 'mouse' });
+  if (u) { d.k = 'units'; d.u = u; d.set = new Set(sel.has(u.id) ? sel : [u.id]); } else d.k = hyp(sx(B.x, B.y) - x, sy(B.x, B.y) - y) < C * 0.8 && !sel.size ? 'rally' : 'box';
+});
+cv.addEventListener('pointermove', (e) => {
+  mouse = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; const d = drag; if (!d || !e.isPrimary) return; const px = d.x, py = d.y; d.x = e.clientX; d.y = e.clientY; if (hyp(d.x - d.sx, d.y - d.sy) > 12) d.on = true;
+  if (d.on && d.k === 'units') { const n = Math.ceil(hyp(d.x - px, d.y - py) / 12) || 1; for (let i = 1; i <= n; i++) { const u = at(px + ((d.x - px) * i) / n, py + ((d.y - py) * i) / n, C * 0.6); if (u && !d.set.has(u.id)) { d.set.add(u.id); audio.play('click'); } } }
+});
+cv.addEventListener('pointerup', (e) => {
+  audio.init(); const d = drag; drag = null; if (!d || !playing || sim.over || !e.isPrimary) return; const p = toMap(e.clientX, e.clientY);
+  if (d.k === 'units') { if (d.on) { send(mine().filter((u) => d.set.has(u.id)), p); if (d.touch) sel.clear(); else sel = d.set; } else {
+      const dbl = now - (st.tapT ?? -9) < 0.4 && st.tapU === d.u.id; st.tapT = dbl ? -9 : now; st.tapU = d.u.id;
+      if (dbl) { const c = d.u; sel = new Set(mine().filter((u) => hyp(u.x - c.x, u.y - c.y) < 2.3).map((u) => u.id)); st.grouped = true; audio.play('plan'); for (const u of mine()) if (sel.has(u.id)) parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.35, r: 0.9, c: '#fff' }); say('Group picked up. Drag one of them, or tap where to go', 2.2); } // double-tap: the whole group near it
+      else if (!d.touch && !e.shiftKey) { sel.clear(); sel.add(d.u.id); } else if (sel.has(d.u.id)) sel.delete(d.u.id); else sel.add(d.u.id); audio.play('click'); } }
+  else if (d.k === 'rally') { if (d.on) { act(['rally', p.x, p.y]); audio.play('plan'); say('New units will go here', 1.6); } }
+  else if (d.on) { const a = toMap(d.sx, d.sy), x0 = Math.min(a.x, p.x) - 0.3, x1 = Math.max(a.x, p.x) + 0.3, y0 = Math.min(a.y, p.y) - 0.3, y1 = Math.max(a.y, p.y) + 0.3; sel = new Set(mine().filter((u) => u.x > x0 && u.x < x1 && u.y > y0 && u.y < y1).map((u) => u.id)); if (sel.size) audio.play('click'); }
+  else if (sel.size) { send(picked(), p); if (d.touch) sel.clear(); }
+});
+cv.addEventListener('pointercancel', () => (drag = null)); cv.addEventListener('contextmenu', (e) => e.preventDefault());
+const all = () => { if (sel.size && sel.size === mine().length) sel.clear(); else sel = new Set(mine().map((u) => u.id)); audio.play('click'); if (sel.size && !st.allHint) { st.allHint = 1; say('Now tap where they should go', 2.5); } };
+function pickType(k) { act(['make', k]); st.pick = k; st.built = true; audio.play('click'); hud(true); }
+$('bot').onclick = (e) => { const b = e.target.closest('button'); if (!b || paused || sim.over) return; if (b.dataset.k === 'all') all(); else pickType(b.dataset.k); };
+addEventListener('keydown', (e) => { if (!playing || e.metaKey || e.ctrlKey || e.repeat) return; const k = e.key.toLowerCase(); if (k === 'escape') pause(); else if (paused || sim.over) return; else if (k === 'a' || k === ' ') { e.preventDefault(); all(); } else if (types && '123'.includes(k)) pickType(TYPES[+k - 1]); });
+for (const k of ['pointerup', 'touchend', 'keydown']) addEventListener(k, () => audio.init(), true);
+$('diff').onclick = (e) => { const d = e.target.dataset.d; if (d === undefined) return; if (d === 'f') friendOn = true; else { friendOn = false; diff = +d; store.set('diff', diff); } store.set('friend', friendOn); opp(); audio.play('click'); };
+$('menu').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; audio.init(); if (friendOn) { lob.pick(+b.dataset.m); audio.play('click'); } else start(+b.dataset.m); });
+// a linked match: both devices start from the same seed. After a reload, the orders so far are played back at full speed first
+async function linked(n) {
+  start(n.m, n.seed, 1, n); if (!n.saved) return; catching = true; say('Catching up…', 30);
+  await link.replay(n.saved, tick, (f) => new Promise((r) => { say(`Catching up… ${Math.round(f * 100)}%`, 30); setTimeout(r, 0); }));
+  for (const u of sim.units) { u.px = u.x; u.py = u.y; } sim.ev.length = 0; catching = false; say(''); hud(true);
+}
+const lob = initLobby({ start: linked, friend: () => friendOn });
+let dlgOpen = false;
+function pause() {
+  if (!playing || sim.over) return; dlgOpen = !dlgOpen; if (!link) { paused = dlgOpen; last = 0; } $('dlg').classList.toggle('hide', !dlgOpen); if (!dlgOpen) return;
+  $('dlg').innerHTML = `<div class="card"><h2>${link ? 'Menu' : 'Paused'}</h2>${link ? '<p class="warn">The match keeps going while this is open</p>' : ''}<ul><li>Drag a unit to move it, or drag across empty ground to select several</li><li>Double-tap a unit to pick up its whole group</li><li>Drag from your base to choose where new units go</li><li>Front plate: no bonus. From behind: double damage</li><li>Losing a heart blasts attackers back and gives you two free units</li><li>When the clock runs out, both bases lose a heart every ${R.every} seconds, down to one</li></ul><button class="go" data-a="r">Resume</button><div class="two"><button class="alt" data-a="s">Sound: ${audio.sfxOn ? 'on' : 'off'}</button><button class="alt" data-a="m">Music: ${audio.musicOn ? 'on' : 'off'}</button>${link ? '<button class="alt" data-a="q" style="grid-column:span 2">Leave match</button>' : '<button class="alt" data-a="n">Restart</button><button class="alt" data-a="q">Menu</button>'}</div></div>`;
+}
+$('pause').onclick = pause; document.addEventListener('visibilitychange', () => { if (document.hidden && playing && !paused && !link && !window.__keep) pause(); });
+$('dlg').onclick = (e) => { const a = e.target.dataset.a; if (!a) return; audio.init(); if (a === 'r') pause(); else if (a === 'n') start(types); else if (a === 'g') { again = true; net.again(); e.target.textContent = 'Waiting for them…'; e.target.disabled = true; } else if (a === 'q') { dlgOpen = false; menu(); } else if (a === 's') { audio.setSfx(!audio.sfxOn); store.set('sfx', audio.sfxOn); e.target.textContent = 'Sound: ' + (audio.sfxOn ? 'on' : 'off'); } else { audio.setMusic(!audio.musicOn); store.set('music', audio.musicOn); e.target.textContent = 'Music: ' + (audio.musicOn ? 'on' : 'off'); } };
+function finish(why) {
+  if (!playing || (!sim.over && !why)) return; playing = false; dlgOpen = false; const w = why ? why === 'gone' : sim.over.w === me, pc = (a, b) => (b ? Math.round((100 * a) / b) : 0) + '%';
+  if (net) { if (!why) net.score[w ? 0 : 1]++; net.close(); }
+  const head = why === 'gone' ? 'They left' : why === 'bad' ? 'Match stopped' : w ? (st.low >= 1 ? 'Comeback!' : 'You win') : 'You lose';
+  const note = why === 'gone' ? '<p>The other player left or lost their connection.</p>' : why === 'bad' ? '<p>The two devices stopped agreeing about the battle, so the match was stopped. Please tell Claude this happened.</p>' : '';
+  const series = net && !why ? `<div class="stat"><span>Series</span><b>You ${net.score[0]} – ${net.score[1]} Them</b></div>` : '';
+  const again = net ? (why ? '' : '<button class="go" data-a="g">Rematch</button>') : '<button class="go" data-a="n">Play again</button>';
+  $('dlg').innerHTML = `<div class="card"><h2 style="background:${w ? YOU : FOE}">${head}</h2>${note}${series}<div class="stat"><span>Enemies destroyed</span><b>${st.kills}</b></div><div class="stat"><span>Units lost</span><b>${st.lost}</b></div><div class="stat"><span>Your hits from behind</span><b>${pc(st.back, st.hits)}</b></div>${again}<button class="alt" data-a="q">Menu</button></div>`; $('dlg').classList.remove('hide'); audio.scene('menu'); audio.play(w ? 'win' : 'lose'); say('');
+}
+
+/* ---------- what just happened ---------- */
+const snd = (n, o) => audio.play(n, vx(o.x) - W / 2, vy(o.y) - H / 2), vis = (u) => u.team === me || u.seen[me] || sim.over;
+function events() {
+  for (const e of sim.ev.splice(0)) {
+    if (!playing || catching) continue; const u = e.u;
+    if (e.k === 'shot') { if (!vis(u) && !(e.e.team === me)) continue; parts.push({ k: 'shot', a: u, b: e.e, t: 0, T: 0.13, c: types ? COL[u.type] : side(u.team) }); if (e.e.hp !== undefined && e.e.calm !== undefined) snd('thrust', u); }
+    else if (e.k === 'hit') { if (!vis(u)) continue; const big = e.back || e.m > 1; parts.push({ k: 'spark', x: u.x, y: u.y, t: 0, T: 0.25, n: big ? 9 : 4, s: Math.random() * 6, c: '#fff', r: big ? 0.8 : 0.45 }); const m = e.m * (e.back ? 2 : 1); if (m > 1 && now - (u.popT || -9) > 1.1) { u.popT = now; parts.push({ k: 'txt', x: u.x, y: u.y - 0.5, t: 0, T: 0.8, s: '×' + m, c: e.back ? '#fff' : COL[e.src.type] }); } audio.hit({ u: { x: vx(u.x) - W / 2, z: vy(u.y) - H / 2, type: u.type || 'cannon' }, src: { type: e.src.type || 'cannon' }, m: e.m, back: e.back }); if (e.src.team === me) { st.hits++; if (e.back) st.back++; } if (e.back) shake = Math.max(shake, 3); }
+    else if (e.k === 'die') { if (u.team !== me) st.kills++; else st.lost++; if (vis(u)) { parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.45, r: 1.3, c: types ? COL[u.type] : side(u.team) }, { k: 'spark', x: u.x, y: u.y, t: 0, T: 0.5, n: 14, s: 0, c: side(u.team), r: 1.2 }); shake = Math.max(shake, 6); snd(u.team !== me ? 'kill' : 'lost', u); } }
+    else if (e.k === 'spawn') { if (u.team === me) { snd('drop', u); parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.4, r: 0.9, c: YOU }); } }
+    else if (e.k === 'spot') { if (u.team !== me) { parts.push({ k: 'txt', x: u.x, y: u.y - 0.3, t: 0, T: 0.7, s: '!', c: FOE }); if (hyp(u.x - BASES[me].x, u.y - BASES[me].y) < 4.5 && now - (st.warn || -9) > 5) { st.warn = now; audio.play('warn'); } } }
+    else if (e.k === 'heart') { const b = BASES[e.team]; parts.push({ k: 'ring', ...b, t: 0, T: 0.7, r: 3.6, c: side(e.team) }, { k: 'ring', ...b, t: 0, T: 0.5, r: 2.4, c: '#fff' }); shake = 16; if (!link) slow = 0.35; snd('blast', b); audio.play(e.team !== me ? 'take' : 'taken'); st.say = null; if (e.team !== me) { st.took = true; say('You took a heart! They got two free units', 2.4); } else { say('You lost a heart. Two free units: hit back!', 2.6); } st.low = Math.max(st.low, sim.hearts(1 - me) - sim.hearts(me)); }
+    else if (e.k === 'tower') { parts.push({ k: 'ring', ...e.w, t: 0, T: 0.6, r: 2.2, c: side(e.team) }); snd(e.team !== me ? 'warn' : 'go', e.w); }
+    else if (e.k === 'crumble') { shake = 12; audio.play('blast'); call(e.last ? 'Next hit wins' : 'Bases crumble!'); }
+    else if (e.k === 'over') { shake = 22; const b = BASES[1 - e.w]; if (b) parts.push({ k: 'ring', ...b, t: 0, T: 1, r: 6, c: side(1 - e.w) }, { k: 'spark', ...b, t: 0, T: 0.9, n: 26, s: 0, c: '#fff', r: 3.5 }); audio.play('blast'); setTimeout(() => finish(), 1500); }
+  }
+}
+
+/* ---------- drawing ---------- */
+const HEART = new Path2D('M0 8.5C-11 0-9.5-9-4.5-9-1.800-9 0-6.8 0-5.2 0-6.8 1.800-9 4.500-9 9.500-9 11 0 0 8.500z');
+const ICON = { blade: new Path2D('M0-11L3.500 3H-3.500zM-6.500 3H6.500V6H-6.500zM-1.700 6H1.700V11H-1.700z'), cannon: new Path2D('M-7-10H-2V3H-7zM2-10H7V3H2zM-9 4H9V10H-9z'), shield: new Path2D('M0-10L9-7V1C9 7 4 10 0 12-4 10-9 7-9 1V-7z') };
+const disc = (x, y, r, c) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.fill(); };
+function text(s, x, y, size, c) { g.font = `900 ${size}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = size * 0.32; g.strokeStyle = INK; g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y); }
+const box = (x, y, w, h, r, c) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = c; g.fill(); };
+function poly(pts, c, w, dash) { g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.setLineDash(dash || []); g.lineDashOffset = -now * 30; g.stroke(); g.setLineDash([]); }
+function unit(u, k) {
+  const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, X = sx(x, y), Y = sy(x, y), dead = u.hp <= 0, r = C * 0.36 * (dead ? Math.max(0, 1 - (sim.t - u.diedT) / 0.4) : 1 + 0.12 * Math.max(0, 1 - (sim.t - u.atkT) / 0.15)), col = types || !playing ? COL[u.type] || side(u.team) : side(u.team), q = Math.max(0, u.hp / u.max), on = sel.has(u.id) || drag?.set?.has(u.id), f = turn(u.face); if (r < 1) return;
+  if (on) { g.beginPath(); g.arc(X, Y, r * 1.62 + Math.sin(now * 8), 0, 7); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
+  disc(X, Y, r + 4, side(u.team)); disc(X, Y, r, '#2b3040'); g.save(); g.beginPath(); g.arc(X, Y, r, 0, 7); g.clip(); g.fillStyle = sim.t - u.hurtT < 0.07 ? '#fff' : col; g.fillRect(X - r, Y + r - 2 * r * q, 2 * r, 2 * r * q); g.restore(); // it drains like a tank as it gets hurt
+  if (u.type) { g.save(); g.translate(X, Y); g.scale(r / 17, r / 17); g.fillStyle = INK; g.fill(ICON[u.type]); g.restore(); }
+  g.lineCap = 'round'; g.beginPath(); g.arc(X, Y, r + 6, f - 1.15, f + 1.15); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); g.lineWidth = 4.5; g.strokeStyle = '#fff'; g.stroke(); // front plate
+  if (u.stun > 0) text('★', X, Y - r - 10, C * 0.35, '#fff');
+}
+function base(t) {
+  const b = sim.base[t], X = sx(b.x, b.y), Y = sy(b.x, b.y), s = C * 0.74, n = sim.hearts(t), hurt = sim.t - (b.hurtT ?? -9) < 0.08; if (b.calm > 0) { g.beginPath(); g.arc(X, Y, s * 1.7, 0, 7); g.lineWidth = 4; g.strokeStyle = '#ffffff90'; g.stroke(); }
+  box(X - s - 4, Y - s - 4, 2 * s + 8, 2 * s + 8, 12, INK); box(X - s, Y - s, 2 * s, 2 * s, 9, hurt ? '#fff' : n ? side(t) : '#3a4054'); const h = (C / 40) * 1.02, part = b.hp / R.heart - (n - 1);
+  for (let i = 0; i < R.hearts; i++) { const hx = X + (i - 1) * C * 0.45, hy = Y + (i === 1 ? C * 0.16 : -C * 0.14); g.save(); g.translate(hx, hy); g.scale(h, h); g.fillStyle = '#12141c55'; g.fill(HEART); if (i < n) { if (i === n - 1) { g.beginPath(); g.rect(-12, 10 - 20 * part, 24, 22); g.clip(); } g.fillStyle = INK; g.fill(HEART); } g.restore(); }
+  if (t === me && playing && sim.alive(me).length < R.cap && sim.t < R.stop) { box(X - s, Y + s + 7, 2 * s, 8, 4, INK); box(X - s + 1.5, Y + s + 8.5, Math.max(5, (2 * s - 3) * b.build), 5, 2.5, types ? COL[b.next] : '#fff'); } // next unit
+}
+function draw(k, dt) {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#161922'; g.fillRect(0, 0, innerWidth, innerHeight); if (shake > 0.3) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake); shake *= Math.exp(-dt * 9);
+  const MW = C * (land ? H : W), MH = C * (land ? W : H); g.save(); g.beginPath(); g.roundRect(ox, oy, MW, MH, 10); g.clip(); g.fillStyle = '#7b849c'; g.fillRect(ox, oy, MW, MH);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const X = Math.min(sx(x, y), sx(x + 1, y + 1)), Y = Math.min(sy(x, y), sy(x + 1, y + 1)); if ((x + y) % 2) { g.fillStyle = '#737c94'; g.fillRect(X, Y, C + 0.5, C + 0.5); } }
+  for (const w of sim.towers) { const X = sx(w.x, w.y), Y = sy(w.x, w.y); disc(X, Y, C * 0.46, '#5b637a'); }
+  const own = sim.units.filter((u) => u.team === me), foes = sim.units.filter((u) => u.team !== me && vis(u));
+  for (const u of [...own, ...foes]) unit(u, k);
+  // fog: everything you cannot see is dark
+  if (!sim.over) { const q = 12, fw = (land ? H : W) * q, fh = (land ? W : H) * q; if (fog.width !== fw || fog.height !== fh) { fog.width = fw; fog.height = fh; } fx.globalCompositeOperation = 'source-over'; fx.clearRect(0, 0, fw, fh); fx.fillStyle = '#0d1018d8'; fx.fillRect(0, 0, fw, fh); fx.globalCompositeOperation = 'destination-out'; for (const [x, y, r] of sim.E[me]) { const X = (land ? H - vy(y) : vx(x)) * q, Y = (land ? vx(x) : vy(y)) * q, G = fx.createRadialGradient(X, Y, (r - 0.5) * q, X, Y, (r + 0.15) * q); G.addColorStop(0, '#000'); G.addColorStop(1, '#0000'); fx.fillStyle = G; fx.beginPath(); fx.arc(X, Y, (r + 0.15) * q, 0, 7); fx.fill(); } g.imageSmoothingEnabled = true; g.drawImage(fog, ox, oy, MW, MH); }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (MAP[y][x] === '#') { const X = Math.min(sx(x, y), sx(x + 1, y + 1)), Y = Math.min(sy(x, y), sy(x + 1, y + 1)); g.fillStyle = '#12141c'; g.fillRect(X, Y, C + 0.5, C + 0.5); g.fillStyle = '#3b4258'; g.fillRect(X, Y - C * 0.12, C + 0.5, C * 0.92); }
+  g.restore();
+  for (const w of sim.towers) { const here = sim.units.some((u) => u.hp > 0 && vis(u) && hyp(u.x - w.x, u.y - w.y) < 0.75), X = sx(w.x, w.y), Y = sy(w.x, w.y) - (here ? C * 0.72 : 0), c = w.own < 0 ? '#fff' : side(w.own), s = C * 0.3; g.beginPath(); g.moveTo(X - s, Y); g.quadraticCurveTo(X, Y - s * 1.35, X + s, Y); g.quadraticCurveTo(X, Y + s * 1.35, X - s, Y); g.fillStyle = c; g.strokeStyle = INK; g.lineWidth = 4; g.stroke(); g.fill(); disc(X, Y, s * 0.4, INK); g.globalAlpha = 1; if (w.p > 0 && (w.by === me || sim.lit(me, w.x, w.y))) { g.beginPath(); g.arc(X, sy(w.x, w.y), C * 0.58, -1.57, -1.57 + w.p * 6.28); g.lineWidth = 5; g.strokeStyle = side(w.by); g.stroke(); } }
+  base(0); base(1);
+  if (playing) for (const m of sim.mem[me]) { const a = clamp(1 - (sim.t - m.t) / 14, 0, 1), X = sx(m.x, m.y), Y = sy(m.x, m.y); g.globalAlpha = 0.25 + a * 0.6; g.beginPath(); g.arc(X, Y, C * 0.36, 0, 7); g.setLineDash([5, 5]); g.lineWidth = 3; g.strokeStyle = types ? COL[m.type] : FOE; g.stroke(); g.setLineDash([]); text('?', X, Y, C * 0.42, types ? COL[m.type] : FOE); g.globalAlpha = 1; } // where you last saw one
+  if (playing && !sim.over) {
+    const R0 = sim.base[me].rally; if (R0) { const X = sx(R0.x, R0.y), Y = sy(R0.x, R0.y); poly([[X, Y + C * 0.3], [X, Y - C * 0.4]], '#fff', 3); g.beginPath(); g.moveTo(X, Y - C * 0.42); g.lineTo(X + C * 0.36, Y - C * 0.26); g.lineTo(X, Y - C * 0.08); g.fillStyle = YOU; g.fill(); }
+    for (const u of own) if (u.hp > 0 && u.go && sim.t - u.ordT < 60) { const pts = route(u.x, u.y, u.gx, u.gy).map(([x, y]) => [sx(x, y), sy(x, y)]); poly(pts, '#ffd21f70', 3, [2, 8]); if (!u.raid) disc(sx(u.gx + 0.5, u.gy + 0.5), sy(u.gx + 0.5, u.gy + 0.5), 4, YOU); }
+    if (drag?.on) aim();
+    if (st.hint?.art && !drag) { const u = own.find((q) => q.hp > 0); if (u) { const q = (now * 0.6) % 1, e = clamp((q - 0.15) / 0.6, 0, 1), x0 = sx(u.x, u.y), y0 = sy(u.x, u.y), x1 = sx(u.x - 2.5, u.y - 3.5), y1 = sy(u.x - 2.5, u.y - 3.5); poly([[x0, y0], [x1, y1]], '#fff', 4, [3, 10]); disc(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e, 18, '#ffffffc8'); } }
+  }
+  for (const p of parts) { p.t += dt; const q = clamp(p.t / p.T, 0, 1), X = sx(p.x, p.y), Y = sy(p.x, p.y);
+    if (p.k === 'shot') poly([[sx(p.a.x, p.a.y), sy(p.a.x, p.a.y)], [sx(p.b.x, p.b.y), sy(p.b.x, p.b.y)]], p.c, 5 * (1 - q) + 1); else if (p.k === 'ring') { g.beginPath(); g.arc(X, Y, p.r * C * (0.3 + 0.7 * q), 0, 7); g.lineWidth = 7 * (1 - q) + 0.5; g.globalAlpha = 1 - q; g.strokeStyle = p.c; g.stroke(); g.globalAlpha = 1; }
+    else if (p.k === 'spark') { for (let i = 0; i < p.n; i++) { const a = p.s + (i * 6.28) / p.n + (i % 3) * 0.3, d = p.r * C * q * (0.6 + (i % 4) * 0.15); disc(X + Math.cos(a) * d, Y + Math.sin(a) * d, (1 - q) * C * 0.09 + 0.3, p.c); } } else text(p.s, X, Y - q * 18 - 8, C * 0.5 * (q < 0.15 ? 0.6 + q * 3 : 1), p.c); }
+  parts = parts.filter((p) => p.t < p.T);
+}
+function aim() { // what will happen when you let go
+  const d = drag, p = toMap(d.x, d.y); if (d.k === 'box') { g.fillStyle = '#ffffff22'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.fillRect(d.sx, d.sy, d.x - d.sx, d.y - d.sy); g.strokeRect(d.sx, d.sy, d.x - d.sx, d.y - d.sy); return; }
+  if (d.k === 'rally') { const b = BASES[me]; poly([[sx(b.x, b.y), sy(b.x, b.y)], [d.x, d.y]], '#fff', 4, [3, 10]); return; }
+  const us = mine().filter((u) => d.set.has(u.id)), E = sim.base[1 - me]; if (!us.length) return; const hitB = hyp(E.x - p.x, E.y - p.y) < 1.1; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); if (hitB) { p.x = E.x; p.y = E.y; }
+  const s = sim.slots(p.x, p.y, us.length, us); for (const q of s) { const X = sx(q[1] + 0.5, q[2] + 0.5), Y = sy(q[1] + 0.5, q[2] + 0.5); box(X - C * 0.42, Y - C * 0.42, C * 0.84, C * 0.84, 8, '#ffffff66'); } for (const u of us) poly(route(u.x, u.y, s[0][1], s[0][2]).map(([x, y]) => [sx(x, y), sy(x, y)]), YOU, 4, [3, 9]);
+  if (hitB) { g.beginPath(); g.arc(sx(E.x, E.y), sy(E.x, E.y), C * (1.15 + 0.08 * Math.sin(now * 12)), 0, 7); g.lineWidth = 5; g.strokeStyle = '#fff'; g.stroke(); }
+  if (types) for (const e of sim.units) if (e.team !== me && e.hp > 0 && vis(e)) { const ms = us.map((u) => mult(u.type, e.type)), m = Math.max(...ms); if (m !== 1 && (m > 1 || us.length === 1)) text(m > 1 ? '×2' : '×½', sx(e.x, e.y), sy(e.x, e.y) - C * 0.7, C * 0.42, m > 1 ? '#fff' : '#aab2c8'); }
+}
+
+/* ---------- loop ---------- */
+function frame(ms) {
+  const dt = last ? Math.min(0.1, (ms - last) / 1000) : 0.016; last = ms; now += dt; let k = acc / DT; if (catching) { draw(1, 0); return; } if (!paused) {
+    if (link && !sim.over && playing) { // a linked match: both devices step together, and wait for each other
+      net.poll(link); const ok = link.advance(dt, tick); k = link.blend; const away = Math.max(net.away, link.stall > 1.5 ? link.stall : 0);
+      if (net.gone) finish('gone'); else if (link.bad) finish('bad'); else if (!ok && away > 1.5) { say(`Waiting for the other player… ${Math.max(0, Math.ceil(GRACE - away))}`, 0.5); st.waited = true; } else if (st.waited) { st.waited = false; say(''); }
+    } else {
+      slow = Math.max(0, slow - dt); acc += dt * (slow > 0 ? 0.25 : 1);
+      while (acc >= DT) { acc -= DT; if (!sim.over) { if (!link) tick(); } else { for (const u of sim.units) { u.px = u.x; u.py = u.y; } if (!playing && !$('menu').classList.contains('hide')) demo(); else sim.t += DT; events(); } }
+      k = acc / DT; if (net && again && net.both()) { const n = new Net(net.room, { gid: net.gid, n: net.n + 1, me: net.me, m: net.m, score: net.score, rejoin: net.rejoin, shared: net.shared }); start(n.m, n.seed, 1, n); }
+    }
+    if (playing) { for (const id of sel) if (!sim.units.some((u) => u.id === id && u.hp > 0)) sel.delete(id); sayT -= dt; if (sayT <= 0) say(''); hud(); if (!sim.over) coach(dt); }
+  }
+  audio.tick({ paused: paused || document.hidden, heat: sim.units.reduce((n, u) => n + (vis(u) && sim.t - u.hurtT < 1 ? 1 : 0), 0), danger: sim.hearts(me) < sim.hearts(1 - me), w: W, h: H, land }); draw(clamp(k, 0, 1), paused ? 0 : dt);
+}
+function tick() { for (const u of sim.units) { u.px = u.x; u.py = u.y; } for (const b of bots) b.step(DT); sim.step(DT); for (const u of sim.units) if (u.px === undefined) { u.px = u.x; u.py = u.y; } events(); }
+menu(); const loop = (t) => { requestAnimationFrame(loop); if (!window.__manual) frame(t); }; requestAnimationFrame(loop);
+window.__t = { get sim() { return sim; }, get net() { return net; }, get link() { return link; }, get me() { return me; }, lob, get st() { return st; }, get sel() { return sel; }, get drag() { return drag; }, frame, start, menu, scr: (x, y) => [sx(x, y), sy(x, y)], auto(k) { bots = bots.filter((b) => b.team); if (k >= 0) bots.push(new Bot(sim, 0, k)); }, audio };
