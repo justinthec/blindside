@@ -72,7 +72,7 @@ export const W = 9, H = 14, TYPES = ['blade', 'cannon', 'shield']; // red beats 
 export const BEATS = { blade: 'cannon', cannon: 'shield', shield: 'blade' }, LOSES = { cannon: 'blade', shield: 'cannon', blade: 'shield' };
 export const R = {
   start: 3, cap: 6, build: 9, hp: 100, dmg: 18, rate: 0.8, range: 1.55, sight: 2.7, chase: 2.6, speed: 0.95, back: 2, arc: 1.6, good: 2, bad: 0.5,
-  hearts: 3, heart: 40, gun: 0, gunRange: 2.3, baseSight: 3.4, heal: 6, refill: 2, calm: 3, towerSight: 3.3, take: 1.6, late: 150, every: 30, stop: 270,
+  hearts: 3, heart: 40, gun: 0, gunRange: 2.3, baseSight: 3.4, heal: 15, healR: 3.4, healWait: 2, refill: 2, calm: 3, towerSight: 3.3, take: 1.6, late: 150, every: 30, stop: 270,
   form: 1.6, runBoost: 1.15, runT: 1, runCd: 5, drain: 1, // group shape kept up to this radius; a short burst of speed when running from a fight; late on, towers wear the other base down (hp a second)
 };
 export const BASES = [{ x: 4.5, y: 12.5 }, { x: 4.5, y: 1.5 }], TOWERS = [{ x: 0.5, y: 6.5 }, { x: 8.5, y: 7.5 }];
@@ -179,7 +179,7 @@ export class Game {
     for (const t of [0, 1]) { // each base builds by itself, at the same speed, up to the cap
       const b = this.base[t]; b.calm = Math.max(0, b.calm - dt); if (this.alive(t).length < R.cap && this.t < R.stop) { b.build += dt / R.build; if (b.build >= 1) { b.build = 0; this.spawn(t, this.types ? b.next : null); } }
       b.gt -= dt; let e = null; for (const u of this.units) if (u.hp > 0 && u.team !== t) { const d = hyp(u.x - b.x, u.y - b.y); if (d < R.gunRange && (!e || d < hyp(e.x - b.x, e.y - b.y))) e = u; } if (e && b.gt <= 0) { b.gt = R.rate; b.shotT = this.t; this.ev.push({ k: 'gun', team: t, u: e }); this.hurt(e, R.gun * R.rate, { x: b.x, y: b.y, team: t, gun: true }, 1, false); }
-      for (const u of this.units) if (u.hp > 0 && u.team === t && hyp(u.x - b.x, u.y - b.y) < 2.6 && this.t - u.hurtT > 2) u.hp = Math.min(u.max, u.hp + R.heal * dt);
+      for (const u of this.units) if (u.hp > 0 && u.team === t && hyp(u.x - b.x, u.y - b.y) < R.healR && this.t - u.hurtT > R.healWait) { if (u.hp < u.max) u.healT = this.t; u.hp = Math.min(u.max, u.hp + R.heal * dt); } // near home and out of the fight: mend
     }
     // late on, both bases lose a heart at a time until each has one left: the side behind is never out of it
     const n = this.t < R.late ? 0 : 1 + Math.floor((this.t - R.late) / R.every); if (n > (this.crumbled || 0)) { this.crumbled = n; let any = false; for (const b of this.base) { const h = Math.ceil(b.hp / R.heart - 1e-6); if (h > 1) { b.hp -= R.heart; any = true; } } if (any) this.ev.push({ k: 'crumble', last: this.hearts(0) === 1 && this.hearts(1) === 1 }); }
