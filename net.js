@@ -2,10 +2,11 @@
 // messages. Opened anywhere else, tabs of the same browser find each other, which is also how it is tested. Everything heard is untrusted.
 export const rid = () => Array.from({ length: 10 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[(Math.random() * 36) | 0]).join('');
 const ID = rid();
+export const heard = { f: null }; // called when a message arrives, so a page in the background can answer it at once
 function tabs(name) { // the same calls as the live room, over a BroadcastChannel
   const ch = new BroadcastChannel('bs-' + name), seen = new Map(); let mine = {}, snap = null, open = true;
   const say = (k) => { if (open) ch.postMessage({ k, id: ID, p: mine }); };
-  ch.onmessage = ({ data: d }) => { if (d.k === 'bye') seen.delete(d.id); else { seen.set(d.id, { p: d.p, t: Date.now() }); if (d.k === 'hi') say('is'); } snap = null; };
+  ch.onmessage = ({ data: d }) => { if (d.k === 'bye') seen.delete(d.id); else { seen.set(d.id, { p: d.p, t: Date.now() }); if (d.k === 'hi') say('is'); } snap = null; heard.f?.(); };
   const iv = setInterval(() => { say('is'); for (const [i, q] of seen) if (Date.now() - q.t > 6000) { seen.delete(i); snap = null; } }, 1500); addEventListener('pagehide', () => say('bye')); say('hi');
   return {
     name, leave: async () => { say('bye'); open = false; clearInterval(iv); ch.close(); },
@@ -56,7 +57,7 @@ function direct() {
     if (conn && conn !== c) try { conn.close(); } catch { /* gone */ }
     conn = c; const up = () => { if (conn !== c) return; S.mode = 'on'; S.why = ''; hello(); };
     c.on('open', up); if (c.open) up();
-    c.on('data', (d) => { if (conn !== c || !d || typeof d !== 'object' || typeof d.r !== 'string' || d.r.length > 60) return; const r = R(d.r); r.theirs = d.gone ? null : d.p && typeof d.p === 'object' ? d.p : r.theirs; r.snap = null; });
+    c.on('data', (d) => { if (conn !== c || !d || typeof d !== 'object' || typeof d.r !== 'string' || d.r.length > 60) return; const r = R(d.r); r.theirs = d.gone ? null : d.p && typeof d.p === 'object' ? d.p : r.theirs; r.snap = null; heard.f?.(); });
     const down = () => { if (conn !== c) return; conn = null; for (const r of rooms.values()) { r.theirs = null; r.snap = null; } S.mode = S.host ? 'hosting' : 'dialing'; if (!S.host) later(dial, 1500); };
     c.on('close', down); c.on('error', down);
   }

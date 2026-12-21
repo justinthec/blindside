@@ -3,7 +3,7 @@ import { Game, W, H, R, MAP, TYPES, BEATS, LOSES, BASES, mult, route } from './s
 import { Bot } from './bot.js';
 import { Sound } from './sound.js';
 import { run, Link } from './link.js';
-import { Net, GRACE, linkCode } from './net.js';
+import { Net, GRACE, linkCode, heard } from './net.js';
 import { initLobby } from './lobby.js';
 
 const $ = (id) => document.getElementById(id), hyp = Math.hypot, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), DT = 1 / 30;
@@ -202,4 +202,13 @@ function frame(ms) {
 }
 function tick() { for (const u of sim.units) { u.px = u.x; u.py = u.y; } for (const b of bots) b.step(DT); sim.step(DT); for (const u of sim.units) if (u.px === undefined) { u.px = u.x; u.py = u.y; } events(); }
 menu(); const loop = (t) => { requestAnimationFrame(loop); if (!window.__manual) frame(t); }; requestAnimationFrame(loop);
+// A page in the background gets no frames, so a linked match would stop there, and the other player would be left waiting.
+// Keep it moving without drawing: on a timer, and whenever the other side's orders arrive (those still come in the background).
+let bgLast = 0;
+function behind() {
+  if (!document.hidden || !link || !playing || paused || catching || sim.over) { bgLast = 0; return; }
+  const t = performance.now(), dt = bgLast ? Math.min(1, (t - bgLast) / 1000) : 0; bgLast = t; if (!dt) return;
+  net.poll(link); link.advance(dt, tick); parts = [];
+}
+heard.f = behind; setInterval(behind, 100); document.addEventListener('visibilitychange', () => { bgLast = 0; last = 0; });
 window.__t = { get sim() { return sim; }, get net() { return net; }, get link() { return link; }, get me() { return me; }, lob, get st() { return st; }, get sel() { return sel; }, get drag() { return drag; }, frame, start, menu, scr: (x, y) => [sx(x, y), sy(x, y)], auto(k) { bots = bots.filter((b) => b.team); if (k >= 0) bots.push(new Bot(sim, 0, k)); }, audio };
