@@ -43,7 +43,7 @@ export class Sim {
       if (!q.moving) q.mom = Math.max(0, q.mom - dt * 2.5);
       q.aim = null; if (q.reach && !q.moving && !q.pin) { let e = null, bd = q.reach; for (const s of ok) if (s.team !== q.team && s.state === 'ok' && s.seen) { const dx = s.x - q.x, dy = s.y - q.y, d = hyp(dx, dy); if (d < bd && d > R.touch && (dx * q.fx + dy * q.fy) / d > 0.55) { bd = d; e = s; } } if (e) { q.aim = e.id; q.vol = (q.vol || 0) + dt; if (q.vol > 0.9) { q.vol = 0; q.shootT = this.t; const a = this.face(q, e); this.ev.push({ k: 'volley', q, e }); this.hurt(e, q, R.bow * 0.9 * mult('bow', e.type) * [0.5, 1.3, 1.9][a] * (0.4 + 0.06 * q.men), a); if (this.over) return; } } }
     }
-    for (const q of L) if (q.state === 'ok') for (const e of ok) if (e.team !== q.team && e.state === 'ok' && hyp(e.x - q.x, e.y - q.y) < R.touch + 0.08 && this.face(e, q) === 0) {
+    for (const q of L) if (q.state === 'ok') for (const e of ok) if (e.team !== q.team && e.state === 'ok' && hyp(e.x - q.x, e.y - q.y) < R.touch + 0.1 && this.face(e, q) === 0) {
       const a = this.face(q, e), f = [R.front, R.side, R.back][a], m = mult(q.type, e.type) * (q.type === 'bow' ? 0.6 : 1), key = q.id * 10 + e.id; this.met = this.met || new Map();
       if (this.t - (this.met.get(key) ?? -9) > 2.5 && q.mom > 0.6) { const c = R.charge * m * (q.type === 'horse' ? 1.5 : 0.45) * (a === 0 ? 0.55 : a === 1 ? 1.5 : 2.1) * q.mom; this.ev.push({ k: 'charge', q, e, a, m }); q.mom = 0; this.met.set(key, this.t); this.hurt(e, q, c, a); if (this.over) return; continue; } this.met.set(key, this.t);
       this.hurt(e, q, R.dps * m * f * (0.4 + 0.06 * q.men) * dt * (0.9 + 0.2 * this.r.next()), a); if (this.over) return; break;

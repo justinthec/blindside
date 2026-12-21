@@ -40,3 +40,11 @@ body.play{height:100%;overflow:hidden;position:fixed;inset:0;touch-action:none;u
 #bar .free{flex:1 1 0;display:grid;place-items:center;color:#aab0bf;font-size:13.5px;text-align:center;line-height:1.25}
 /* A phone held sideways leaves the board too small to play */
 #turn{display:none}@media(orientation:landscape) and (max-height:480px) and (pointer:coarse){body.play #turn{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:var(--ink);color:#fff;font-weight:900;font-size:24px;text-align:center;padding:20px}}
+/* ---- trailers and lessons ---- */
+.watch{display:grid;place-items:center;text-decoration:none;color:var(--ink);justify-self:start;padding:0 22px;font-size:18px;margin-top:4px}
+.proto{grid-template-columns:132px 1fr}.proto>a{display:block;height:100%}.proto nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}.proto nav a{min-height:44px;font-size:16px;border-radius:13px;display:grid;place-items:center;text-decoration:none;color:var(--ink)}
+body.reel #top,body.reel #say,body.reel #call{display:none}
+#reel{position:absolute;top:calc(8px + var(--st));left:calc(10px + var(--sl));right:calc(10px + var(--sr));display:grid;gap:8px}#reel .bars{display:flex;gap:5px}#reel .bars i{flex:1;height:4px;border-radius:2px;background:#ffffff40}#reel .bars .done,#reel .bars .now{background:#fff}#reel .bars .now{background:var(--you)}
+#reel .row{display:grid;grid-template-columns:1fr 44px;gap:8px;align-items:center;min-height:78px}#reel p{font-size:20px;line-height:1.2;font-weight:900;text-wrap:balance}#reel p.in{animation:cap .28s ease-out}@keyframes cap{from{opacity:0;transform:translateY(6px)}}#reel button{width:44px;height:44px;border-radius:12px;background:#2c313d;color:#fff;font-size:17px}
+#finger{position:fixed;pointer-events:none;left:-23px;top:-23px;width:46px;height:46px;border-radius:50%;background:#ffffffd9;border:3px solid var(--ink);opacity:0;transition:opacity .15s,scale .12s;will-change:translate;scale:1.25;z-index:5}#finger.on{opacity:.75}#finger.down{opacity:1;scale:1;box-shadow:0 0 0 9px #ffffff55}
+@media(prefers-reduced-motion:reduce){#reel p.in{animation:none}}

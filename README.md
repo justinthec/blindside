@@ -31,6 +31,8 @@ Blindside asks a thumb to steer six separate units, so it keeps growing controls
 | **Warband** | Thumbstick | Can micro feel good on a phone? One captain, a band that follows, slow shots you can dodge. Camps you hold bombard the enemy fort. |
 | **Linebreak** | Draw a march | What if position decided everything? A squad held from the front can't turn; hits from behind break it. Broken squads run home and come back. |
 
+Each has a trailer that plays itself in the real game (**Watch**), and the same scenes for you to play one move at a time while the match waits for you (**Learn by doing**). Both come from `lessons.js`, run by `reel.js`.
+
 All five play against the computer (Easy, Normal, Hard) or a friend, on the same orders-only connection as Blindside. Each game is a rules file (`x.sim.js`, with its computer player) and a screen file (`x.js`); `main.js`, `stage.js` and `friend.js` are shared. `node lab/test.mjs feint 200 2 1` plays Hard against Normal 200 times; `node lab/nettest.mjs` checks that two copies stay in step.
 
 ## How two-player works

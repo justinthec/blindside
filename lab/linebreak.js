@@ -45,7 +45,7 @@ class View {
   }
 }
 export default {
-  id: 'linebreak', name: 'Linebreak', ground: '#a8cb80', W, H, Sim, Bot, View, bar: 70, start: 'March!', demoSkill: 0, mins: 'About 2 minutes', verb: 'Draw each squad’s march. Hit their line where it isn’t looking.',
+  id: 'linebreak', name: 'Linebreak', ground: '#a8cb80', W, H, Sim, Bot, View, bar: 70, start: 'March!', demoSkill: 0, mins: 'About 1½ minutes', verb: 'Draw each squad’s march. Hit their line where it isn’t looking.',
   pitch: 'Three squads you steer by drawing. Pin a line from the front, swing round behind it, and watch it break and run.',
   how: [['<path d="M4 20c0-9 14-3 14-13M14 10l4-4 3 5"/>', '<b>Draw a march</b> starting on a squad. It walks your line and ends up facing the way you drew.'], ['<path d="M6 5v14M12 8l6 4-6 4"/>', '<b>The white edge is the front.</b> Hits from the side do double, from behind four times as much.'], ['<path d="M5 12h6M13 12h6M8 9l-3 3 3 3M16 9l3 3-3 3"/>', '<b>A squad held from the front can’t turn.</b> Pin it with one squad, break it with another. Squads hide in the woods.'], ['<path d="M5 21V4h13l-3 4 3 4H5"/>', `Horse beats bows, bows beat spears, spears beat horse. Each broken squad or burned camp is a flag. <b>First to ${GOAL} flags wins.</b>`]],
   hints: [
