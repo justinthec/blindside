@@ -28,7 +28,7 @@ Blindside asks a thumb to steer six separate units, so it keeps growing controls
 | **Feint** | Drag from post to post | Is bluffing more fun than fighting? Army sizes show as "?" until they meet, and a march can be turned back. Both sides train the same number of soldiers, shared over the posts they hold, so losing ground makes you denser, not weaker. |
 | **Jinx** | Drag a path, tap Go | Can rock paper scissors be a whole game? Both sides plan in secret, everyone moves at once. No health bars: the right colour always wins. |
 | **Floodgate** | Bend a line | What if you never touch a unit? You shape, colour and dam two streams of them. |
-| **Warband** | Thumbstick | Can micro feel good on a phone? One captain, a band that follows, slow shots you can dodge. Camps you hold bombard the enemy fort. |
+| **Warband** | Thumbstick, tap, double-tap | Can micro feel good on a phone? One captain, a band that follows, slow shots you can dodge. Tap a spot to send three to hold it, double-tap to charge. Only the side holding more camps fires, and each hit moves a stone from their fort to yours, so a lead can always be won back. |
 | **Linebreak** | Draw a march | What if position decided everything? A squad held from the front can't turn; hits from behind break it. Broken squads run home and come back. |
 
 Each has a trailer that plays itself in the real game (**Watch**), and the same scenes for you to play one move at a time while the match waits for you (**Learn by doing**). Both come from `lessons.js`, run by `reel.js`.

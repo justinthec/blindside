@@ -9,7 +9,7 @@ export const audio = new Sound(store.get('sfx', true), store.get('music', true))
 const FONT = 'ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', TAU = Math.PI * 2;
 export class Stage {
   constructor(cv, G, demo = false) { Object.assign(this, { cv, g: cv.getContext('2d'), G, W: G.W, H: G.H, demo, me: 0, C: 30, ox: 0, oy: 0, now: 0, k: 1, parts: [], shake: 0, sim: null, act: () => {}, said: '' }); }
-  size(w, h, pad = { t: 0, b: 0 }, z = 1) { this.dpr = Math.min(devicePixelRatio || 1, 2) / z; w *= z; h *= z; this.w = w; this.h = h; this.cv.width = Math.round(w * this.dpr); this.cv.height = Math.round(h * this.dpr); const m = this.demo ? 0 : 6; this.C = Math.min((w - 2 * m) / this.W, (h - pad.t - pad.b) / this.H); this.ox = (w - this.C * this.W) / 2; this.oy = pad.t + (h - pad.t - pad.b - this.C * this.H) / 2; }
+  size(w, h, pad = { t: 0, b: 0 }, z = 1) { this.dpr = Math.min(devicePixelRatio || 1, 2) / z; w *= z; h *= z; this.w = w; this.h = h; this.cv.width = Math.round(w * this.dpr); this.cv.height = Math.round(h * this.dpr); const m = this.demo ? 0 : 6; this.C = Math.min((w - 2 * m) / this.W, (h - pad.t - pad.b) / this.H); this.ox = (w - this.C * this.W) / 2; this.oy = pad.t + (h - pad.t - pad.b - this.C * this.H) * (this.G.tips && !this.demo ? 0.1 : 0.5); }
   sx(x) { return this.ox + (this.me ? this.W - x : x) * this.C; } sy(y) { return this.oy + (this.me ? this.H - y : y) * this.C; }
   map(px, py) { const x = (px - this.ox) / this.C, y = (py - this.oy) / this.C; return this.me ? { x: this.W - x, y: this.H - y } : { x, y }; }
   side(t) { return t === this.me ? YOU : FOE; }
