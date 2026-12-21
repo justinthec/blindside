@@ -17,6 +17,22 @@ Play: https://www.jchan.me/blindside/
 - **Maps**: all on the Crossroads layout. **Crossroads** is plain; **High Ground** puts the eyes on raised ground that nobody below can see onto unless right next to it; **Portals** has two pairs of portals that take you across the map (routes use them when shorter); **Tall Grass** hides units in it from anyone not right next to them, until they shoot. In a friend match the inviter's map is used.
 - Play against the computer (Easy, Normal, Hard) or a friend: tap **Friend**, send the link, and when they open it you can invite each other to a match. No accounts.
 
+## The lab: five other takes
+
+Play: https://www.jchan.me/blindside/lab/
+
+Blindside asks a thumb to steer six separate units, so it keeps growing controls (four schemes, a MOVE button, double-taps). Each prototype in `lab/` starts from one thing a thumb does well, and tests one question. The original game is not touched by any of them; its last version before the lab is tagged `classic-v1`.
+
+| Prototype | The one gesture | The question it tests |
+|---|---|---|
+| **Feint** | Drag from post to post | Is bluffing more fun than fighting? Army sizes show as "?" until they meet, and a march can be turned back. Both sides train the same number of soldiers, shared over the posts they hold, so losing ground makes you denser, not weaker. |
+| **Jinx** | Drag a path, tap Go | Can rock paper scissors be a whole game? Both sides plan in secret, everyone moves at once. No health bars: the right colour always wins. |
+| **Floodgate** | Bend a line | What if you never touch a unit? You shape, colour and dam two streams of them. |
+| **Warband** | Thumbstick | Can micro feel good on a phone? One captain, a band that follows, slow shots you can dodge. Camps you hold bombard the enemy fort. |
+| **Linebreak** | Draw a march | What if position decided everything? A squad held from the front can't turn; hits from behind break it. Broken squads run home and come back. |
+
+All five play against the computer (Easy, Normal, Hard) or a friend, on the same orders-only connection as Blindside. Each game is a rules file (`x.sim.js`, with its computer player) and a screen file (`x.js`); `main.js`, `stage.js` and `friend.js` are shared. `node lab/test.mjs feint 200 2 1` plays Hard against Normal 200 times; `node lab/nettest.mjs` checks that two copies stay in step.
+
 ## How two-player works
 
 Only orders travel between the two browsers, never the state of the battle. Both run the same orders on the same step, and the rules give the same result on every device (`sim.js`, `link.js`). Players connect directly, browser to browser, through [PeerJS](https://peerjs.com) and its free public servers (`net.js`). When the game runs as a Claude artifact, it uses the artifact's live room instead.
