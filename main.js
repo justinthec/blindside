@@ -1,5 +1,5 @@
 // Screen, controls and frame loop. The rules are in sim.js, the opponent in bot.js.
-import { Game, W, H, R, MAP, MAPS, mapOf, TYPES, BEATS, LOSES, BASES, mult, route } from './sim.js';
+import { Game, W, H, R, MAP, MAPS, mapOf, TYPES, BEATS, LOSES, BASES, mult, route, tile } from './sim.js';
 import { Bot } from './bot.js';
 import { Sound } from './sound.js';
 import { run, Link } from './link.js';
@@ -7,7 +7,7 @@ import { Net, GRACE, linkCode, heard } from './net.js';
 import { initLobby } from './lobby.js';
 
 const $ = (id) => document.getElementById(id), hyp = Math.hypot, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), DT = 1 / 30;
-const YOU = '#ffd21f', FOE = '#b45cff', COL = { blade: '#ff4136', cannon: '#2fd35f', shield: '#3d8bff' }, NAME = { blade: 'Fire', cannon: 'Leaf', shield: 'Water' }, INK = '#12141c';
+const YOU = '#ffd21f', FOE = '#b45cff', COL = { blade: '#ff4136', cannon: '#2fd35f', shield: '#3d8bff' }, NAME = { blade: 'Fire', cannon: 'Leaf', shield: 'Water' }, INK = '#12141c', PICK = '#3fe6ff', ATK = '#ff5a4e'; // picked units are cyan: white is the front plate
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('blindside-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('blindside-' + k, JSON.stringify(v)); } catch { /* private window */ } } };
 const cv = $('c'), g = cv.getContext('2d'), fog = document.createElement('canvas'), fx = fog.getContext('2d'), audio = new Sound(store.get('sfx', true), store.get('music', true));
 let sim, bots = [], playing = false, paused = false, types = false, diff = store.get('diff', 1), acc = 0, last = 0, now = 0, slow = 0, shake = 0, sayT = 0, hudT = 0, st = {}, parts = [], sel = new Set(), drag = null, mouse = null;
@@ -31,7 +31,7 @@ function start(t, seed = (Math.random() * 1e9) | 0, skill = diff, n = null) {
   const mi = n ? mapOf(n.gid) : mapPick < 0 ? (Math.random() * MAPS.length) | 0 : mapPick; net = n; me = n ? n.me : 0; types = !!t; sim = new Game(types, seed, undefined, mi); bots = n ? [] : [new Bot(sim, 1, skill)]; link = n ? new Link(sim, me, (m) => n.send(m), n.notes) : null; if (n) n.open(); again = false; dlgOpen = false; playing = true; lob.busy(true); paused = false; acc = last = slow = 0; sel.clear(); drag = null; parts = []; st = { kills: 0, lost: 0, hits: 0, back: 0, orders: 0, low: 0, done: new Set() };
   for (const d of ['menu', 'dlg']) $(d).classList.add('hide'); $('hud').classList.remove('hide');
   $('bot').innerHTML = (types ? TYPES.map((k) => `<button class="ty ${k}" data-k="${k}">${NAME[k]}<span>beats <i style="background:${COL[BEATS[k]]}"></i></span></button>`).join('') : '') + '<button data-k="all">Select<br>all</button>';
-  resize(); hud(true); audio.scene('match'); call(MAPS[mi].name); audio.play('fight'); say('');
+  resize(); hud(true); audio.scene('match'); call(MAPS[mi].name); if (MECH[MAPS[mi].name]) setTimeout(() => playing && say(MECH[MAPS[mi].name], 5), 1600); audio.play('fight'); say('');
 }
 let mapPick = store.get('map', 0); if (!(mapPick >= -1 && mapPick < MAPS.length)) mapPick = 0; // -1: any map
 const mapLabel = () => { $('map').textContent = `Map: ${mapPick < 0 ? 'Random' : MAPS[mapPick].name}`; };
@@ -55,6 +55,7 @@ const HINTS = [
   { id: 'eye', when: () => sim.t > 4, t: 'The eyes light up the dark. Stand on one to take it', done: () => sim.towers.some((w) => w.own === me), sec: 14 },
   { id: 'back', when: () => sim.units.some((u) => u.team === me && u.foe), t: 'The white plate guards the front. Hits from behind do double damage', done: () => st.back > 0, sec: 8 },
   { id: 'group', when: () => sim.t > 18 && mine().length >= 4, t: types ? 'Double-tap a unit to pick up every unit of its colour' : 'Double-tap a unit to pick up every unit touching it', done: () => st.grouped, sec: 10 },
+  { id: 'mv', when: () => sim.t > 30 && sim.units.some((u) => u.team === me && u.foe), t: 'Units fight what they meet on the way. Hold MOVE (bottom left) while ordering to retreat without fighting', done: () => st.mvUsed, sec: 9 },
   { id: 'focus', when: () => sim.t > 25 && sim.units.some((u) => u.team !== me && u.hp > 0 && u.seen[me]), t: 'Drag your units onto an enemy to focus fire on it', done: () => st.focused, sec: 9 },
   { id: 'base', when: () => sim.t > 50 && sim.alive(me).length > sim.alive(1 - me).length, t: 'You have more units right now. Drag them onto the enemy base!', done: () => st.took, sec: 9 },
 ];
@@ -73,20 +74,21 @@ function focus(us, e) { if (!us.length) return; act(['hit', us.map((u) => u.id),
 const onBase = (x, y) => { const b = sim.base[1 - me]; return Math.abs(sx(b.x, b.y) - x) < C * 0.9 && Math.abs(sy(b.x, b.y) - y) < C * 0.9; };
 function hitBase(us) { if (!us.length) return; const b = sim.base[1 - me]; act(['hit', us.map((u) => u.id), -1]); st.sent = true; parts.push({ k: 'ring', x: b.x, y: b.y, t: 0, T: 0.45, r: 1.6, c: '#ff5a4e' }); st.orders++; st.took = true; audio.play('attack'); }
 const aimAt = (us, x, y) => { if (onBase(x, y)) return hitBase(us); const e = foeAt(x, y); if (e) focus(us, e); else send(us, toMap(x, y)); };
-function send(us, p) { if (!us.length) return; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); const E = sim.base[1 - me]; if (hyp(E.x - p.x, E.y - p.y) < 1.1) { p.x = E.x; p.y = E.y; } for (const [, gx, gy] of sim.plan(us, p.x, p.y)) parts.push({ k: 'ring', x: gx + 0.5, y: gy + 0.5, t: 0, T: 0.4, r: 0.5, c: YOU }); act(['go', us.map((u) => u.id), p.x, p.y]); st.sent = true; st.orders++; audio.play('ack'); }
+function send(us, p) { if (!us.length) return; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); const E = sim.base[1 - me]; if (hyp(E.x - p.x, E.y - p.y) < 1.1) { p.x = E.x; p.y = E.y; } for (const [, gx, gy] of sim.plan(us, p.x, p.y)) parts.push({ k: 'ring', x: gx + 0.5, y: gy + 0.5, t: 0, T: 0.4, r: 0.5, c: moveHeld() ? '#fff' : ATK }); const mv = moveHeld(); act(['go', us.map((u) => u.id), p.x, p.y, mv ? 0 : 1]); st.sent = true; if (mv) st.mvUsed = true; st.orders++; audio.play('ack'); }
 // Four control profiles to compare. They share: tap ground or an enemy to send what is picked, double-tap a unit for its group,
 // two-finger tap to drop the picks, and holding one unit while a second finger taps others to add them.
 const CTL = {
   sweep: { name: 'Sweep', tip: 'Drag a unit to move it. Drag through others to bring them along',
-    help: ['Drag a unit to move it. Units your finger passes over on the way come along', 'Drag across empty ground to pick several, then tap where they go'] },
-  hold: { name: 'Hold', tip: 'A quick drag moves one unit. Hold a unit until its ring fills, then drag, to move its group',
-    help: ['A quick drag moves just the unit under your finger, never more', 'Hold a unit until its ring fills, then drag: moves your picks (or the units touching it). Let go without dragging to pick that group', 'Drag across empty ground to pick several'] },
+    help: ['Drag a unit to move it. Units your finger slides over come along, except units already walking somewhere. A fast flick moves just the one unit', 'Drag across empty ground to pick several, then tap where they go'] },
+  hold: { name: 'Hold', tip: 'A quick drag moves one unit (or your picks). Hold a unit until its ring fills, then drag, to move its group',
+    help: ['A quick drag moves just the unit under your finger, or all your picks if it is one of them', 'Hold a unit until its ring fills, then drag: moves your picks, or the units touching it. Let go without dragging to pick that group, then drag any of them to move it', 'Drag across empty ground to pick several'] },
   lasso: { name: 'Lasso', tip: 'Draw round your units (or swipe across them) to pick them, then tap where they go',
     help: ['Draw a loop round units, or swipe a line across them, to pick them', 'Drag a picked unit to move all your picks. Drag any other unit to move just it'] },
   tap: { name: 'Tap', tip: 'Tap units to pick them, then tap where they go. Hold a unit to pick only it',
     help: ['Tap units to pick them, then tap where they go. Tap the ground again to re-send them; the next unit you tap starts a new pick', 'Hold a unit to pick only it', 'Drag anywhere to pick everything in the box'] },
 };
 const KEYS = Object.keys(CTL), HOLD = 0.32;
+const MECH = { 'High Ground': 'High ground (the light tiles round the eyes): units below cannot see up onto it unless they are right next to it', Portals: 'Portals: walk onto one and come out of its twin (same colour) across the map. Routes use them by themselves when they are shorter', 'Tall Grass': 'Tall grass hides units in it from anyone not right next to them, until they shoot' };
 let ctl = new URLSearchParams(location.search).get('ctl'); if (!CTL[ctl]) ctl = store.get('ctl', 'sweep'); if (!CTL[ctl]) ctl = 'sweep';
 const ctlLabel = () => { $('ctl').textContent = `Controls: ${CTL[ctl].name}`; };
 function nextCtl() { ctl = KEYS[(KEYS.indexOf(ctl) + 1) % KEYS.length]; store.set('ctl', ctl); ctlLabel(); audio.play('click'); }
@@ -113,30 +115,39 @@ function holdCheck() { // called every frame: a finger held still on a unit
   if (ctl === 'tap') { sel = new Set([u.id]); st.sent = false; flash([u]); audio.play('plan'); say('Just this one picked', 1.4); return; }
   const us = sel.has(u.id) ? picked() : clump(u); d.set = ids(us); flash(us); audio.play('plan');
 }
-const fingers = new Map(); // pointers down right now
+const fingers = new Map(); // pointers down on the board right now
+// orders are attack-moves; holding MOVE (bottom left), or Alt / M on a keyboard, makes them plain moves: walk there, no fighting
+const mvHold = new Set(); let keyMove = false;
+const moveHeld = () => mvHold.size > 0 || keyMove;
+{ const b = $('mv'), up = (e) => { mvHold.delete(e.pointerId); b.classList.toggle('on', moveHeld()); };
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); mvHold.add(e.pointerId); try { b.setPointerCapture(e.pointerId); } catch { /* gone */ } b.classList.add('on'); st.mvSeen = true; });
+  for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, up); b.addEventListener('contextmenu', (e) => e.preventDefault()); }
+addEventListener('keydown', (e) => { if (e.key === 'Alt' || e.key === 'm' || e.key === 'M') { keyMove = true; $('mv').classList.add('on'); } });
+addEventListener('keyup', (e) => { if (e.key === 'Alt' || e.key === 'm' || e.key === 'M') { keyMove = false; $('mv').classList.toggle('on', moveHeld()); } });
+addEventListener('blur', () => { keyMove = false; mvHold.clear(); $('mv').classList.remove('on'); });
 cv.addEventListener('pointerdown', (e) => {
   audio.init(); if (!playing || paused || sim.over) return; const x = e.clientX, y = e.clientY; fingers.set(e.pointerId, { x, y });
-  if (!e.isPrimary) { // a second finger
+  if (fingers.size > 1) { // a second finger on the board
     const d = drag, u = at(x, y, Math.max(30, C * 0.7));
     if (d && d.k === 'units' && u && u.id !== d.u.id) { if (d.set.has(u.id)) d.set.delete(u.id); else d.set.add(u.id); audio.play('click'); parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.3, r: 0.8, c: '#fff' }); d.chord = true; return; } // hold one, tap others: add them
     st.two = now; drag = null; return; // two fingers at once: maybe a two-finger tap
   }
   try { cv.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ } if (e.button === 2) { aimAt(picked(), x, y); return; }
-  const u = at(x, y, Math.max(30, C * 0.7)), d = (drag = { x, y, sx: x, sy: y, on: false, set: null, touch: e.pointerType !== 'mouse', t0: now });
-  if (u) { d.k = 'units'; d.u = u; d.set = new Set(ctl === 'hold' ? [u.id] : sel.has(u.id) ? sel : [u.id]); } else if (ctl === 'lasso') { d.k = 'lasso'; d.path = [[x, y]]; } else d.k = 'box';
+  const u = at(x, y, Math.max(30, C * 0.7)), d = (drag = { id: e.pointerId, x, y, sx: x, sy: y, on: false, set: null, touch: e.pointerType !== 'mouse', t0: now, mt: performance.now() });
+  if (u) { d.k = 'units'; d.u = u; d.set = new Set(sel.has(u.id) ? sel : [u.id]); } else if (ctl === 'lasso') { d.k = 'lasso'; d.path = [[x, y]]; } else d.k = 'box';
 });
 cv.addEventListener('pointermove', (e) => {
   mouse = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; const f = fingers.get(e.pointerId); if (f && st.two && hyp(e.clientX - f.x, e.clientY - f.y) > 30) st.two = 0;
-  const d = drag; if (!d || !e.isPrimary) return; const px = d.x, py = d.y; d.x = e.clientX; d.y = e.clientY; if (hyp(d.x - d.sx, d.y - d.sy) > 12) d.on = true;
+  const d = drag; if (!d || e.pointerId !== d.id) return; const px = d.x, py = d.y, ms = performance.now(), fast = (hyp(e.clientX - px, e.clientY - py) / C) / Math.max(0.004, (ms - d.mt) / 1000) > 10; d.mt = ms; d.x = e.clientX; d.y = e.clientY; if (hyp(d.x - d.sx, d.y - d.sy) > 12) d.on = true;
   if (d.on && d.k === 'units' && ctl === 'tap' && !d.held) { d.k = 'box'; d.set = null; } // Tap: every drag picks
   if (d.k === 'lasso') { const l = d.path[d.path.length - 1]; if (hyp(d.x - l[0], d.y - l[1]) > 6) d.path.push([d.x, d.y]); }
   if (d.on && (d.k === 'box' || d.k === 'lasso')) d.pre = ids(d.k === 'box' ? inBox(d) : inLasso(d));
-  if (d.on && d.k === 'units' && ctl === 'sweep') { const n = Math.ceil(hyp(d.x - px, d.y - py) / 12) || 1; for (let i = 1; i <= n; i++) { const u = at(px + ((d.x - px) * i) / n, py + ((d.y - py) * i) / n, C * 0.6); if (u && !d.set.has(u.id)) { d.set.add(u.id); audio.play('click'); } } }
+  if (d.on && d.k === 'units' && ctl === 'sweep' && !fast) { const n = Math.ceil(hyp(d.x - px, d.y - py) / 12) || 1; for (let i = 1; i <= n; i++) { const u = at(px + ((d.x - px) * i) / n, py + ((d.y - py) * i) / n, C * 0.45); if (u && !d.set.has(u.id) && !u.moving) { d.set.add(u.id); audio.play('click'); } } } // sweep up units you slide over, but not ones already walking somewhere, and not on a fast flick
 });
 cv.addEventListener('pointerup', (e) => {
   audio.init(); fingers.delete(e.pointerId);
   if (st.two) { const tw = now - st.two < 0.45; st.two = 0; drag = null; if (tw && playing && !sim.over) { const had = picked().length; sel.clear(); if (had) { audio.play('click'); say('Picks dropped', 1.2); } } return; } // two-finger tap: drop the picks
-  if (!e.isPrimary) return; const d = drag; drag = null; if (!d || !playing || sim.over) return;
+  const d = drag; if (!d || e.pointerId !== d.id) return; drag = null; if (!playing || sim.over) return;
   if (d.k === 'units') {
     if (d.on) { aimAt(mine().filter((u) => d.set.has(u.id)), e.clientX, e.clientY); if (ctl === 'sweep') { if (d.touch) sel.clear(); else sel = d.set; } }
     else if (d.held) { if (ctl === 'hold') { sel = d.set; st.sent = false; say(`${sel.size} picked. Tap where they go`, 1.6); } }
@@ -165,7 +176,7 @@ const lob = initLobby({ start: linked, friend: () => friendOn, map: () => mapPic
 let dlgOpen = false;
 function pause() {
   if (!playing || sim.over) return; dlgOpen = !dlgOpen; if (!link) { paused = dlgOpen; last = 0; } $('dlg').classList.toggle('hide', !dlgOpen); if (!dlgOpen) return;
-  $('dlg').innerHTML = `<div class="card"><h2>${link ? 'Menu' : 'Paused'}</h2>${link ? '<p class="warn">The match keeps going while this is open</p>' : ''}<p class="ctl">Controls: <b>${CTL[ctl].name}</b></p><ul>${CTL[ctl].help.map((t) => `<li>${t}</li>`).join('')}<li>Tap the ground or an enemy to send your picks. Double-tap a unit to pick ${types ? 'every unit of its colour' : 'it and every unit touching it'}</li><li>Two-finger tap, or ✕ on the picked button, drops your picks. Hold one unit and tap others with a second finger to add them</li><li>Drop units on an enemy you can see, or on their base, to focus fire on it</li><li>Front plate: no bonus. From behind: double damage</li><li>Losing a heart blasts attackers back and gives you two free units</li><li>When the clock runs out, both bases lose a heart every ${R.every} seconds, down to one. Whoever holds more eyes wears the other base down until it falls</li><li>Running from a fight gives a short burst of speed. Inside the green ring round your base, units out of the fight mend fast</li></ul><button class="go" data-a="r">Resume</button><div class="two"><button class="alt" data-a="c" style="grid-column:span 2">Switch controls (next: ${CTL[KEYS[(KEYS.indexOf(ctl) + 1) % KEYS.length]].name})</button><button class="alt" data-a="s">Sound: ${audio.sfxOn ? 'on' : 'off'}</button><button class="alt" data-a="m">Music: ${audio.musicOn ? 'on' : 'off'}</button>${link ? '<button class="alt" data-a="q" style="grid-column:span 2">Leave match</button>' : '<button class="alt" data-a="n">Restart</button><button class="alt" data-a="q">Menu</button>'}</div></div>`;
+  $('dlg').innerHTML = `<div class="card"><h2>${link ? 'Menu' : 'Paused'}</h2>${link ? '<p class="warn">The match keeps going while this is open</p>' : ''}<p class="ctl">Controls: <b>${CTL[ctl].name}</b></p><ul>${CTL[ctl].help.map((t) => `<li>${t}</li>`).join('')}<li>Tap the ground or an enemy to send your picks. Double-tap a unit to pick ${types ? 'every unit of its colour' : 'it and every unit touching it'}</li><li>Orders are attack-moves: units stop to fight what they meet (red path). Hold MOVE in the bottom-left corner while you order (Alt or M on a keyboard) to walk without fighting, say to retreat (white path)</li>${MECH[MAPS[sim.map].name] ? `<li>${MECH[MAPS[sim.map].name]}</li>` : ''}<li>Two-finger tap, or ✕ on the picked button, drops your picks. Hold one unit and tap others with a second finger to add them</li><li>Drop units on an enemy you can see, or on their base, to focus fire on it</li><li>Front plate: no bonus. From behind: double damage</li><li>Losing a heart blasts attackers back and gives you two free units</li><li>When the clock runs out, both bases lose a heart every ${R.every} seconds, down to one. Whoever holds more eyes wears the other base down until it falls</li><li>Running from a fight gives a short burst of speed. Inside the green ring round your base, units out of the fight mend fast</li></ul><button class="go" data-a="r">Resume</button><div class="two"><button class="alt" data-a="c" style="grid-column:span 2">Switch controls (next: ${CTL[KEYS[(KEYS.indexOf(ctl) + 1) % KEYS.length]].name})</button><button class="alt" data-a="s">Sound: ${audio.sfxOn ? 'on' : 'off'}</button><button class="alt" data-a="m">Music: ${audio.musicOn ? 'on' : 'off'}</button>${link ? '<button class="alt" data-a="q" style="grid-column:span 2">Leave match</button>' : '<button class="alt" data-a="n">Restart</button><button class="alt" data-a="q">Menu</button>'}</div></div>`;
 }
 $('pause').onclick = pause; document.addEventListener('visibilitychange', () => { if (document.hidden && playing && !paused && !link && !window.__keep) pause(); });
 $('dlg').onclick = (e) => { const a = e.target.dataset.a; if (!a) return; audio.init(); if (a === 'r') pause(); else if (a === 'n') start(types); else if (a === 'g') { again = true; net.again(); e.target.textContent = 'Waiting for them…'; e.target.disabled = true; } else if (a === 'q') { dlgOpen = false; menu(); } else if (a === 'c') { nextCtl(); pause(); pause(); st.done.delete('move'); } else if (a === 's') { audio.setSfx(!audio.sfxOn); store.set('sfx', audio.sfxOn); e.target.textContent = 'Sound: ' + (audio.sfxOn ? 'on' : 'off'); } else { audio.setMusic(!audio.musicOn); store.set('music', audio.musicOn); e.target.textContent = 'Music: ' + (audio.musicOn ? 'on' : 'off'); } };
@@ -188,6 +199,7 @@ function events() {
     else if (e.k === 'hit') { if (!vis(u)) continue; const big = e.back || e.m > 1; parts.push({ k: 'spark', x: u.x, y: u.y, t: 0, T: 0.25, n: big ? 9 : 4, s: Math.random() * 6, c: '#fff', r: big ? 0.8 : 0.45 }); const m = e.m * (e.back ? 2 : 1); if (m > 1 && now - (u.popT || -9) > 1.1) { u.popT = now; parts.push({ k: 'txt', x: u.x, y: u.y - 0.5, t: 0, T: 0.8, s: '×' + m, c: e.back ? '#fff' : COL[e.src.type] }); } audio.hit({ u: { x: vx(u.x) - W / 2, z: vy(u.y) - H / 2, type: u.type || 'cannon' }, src: { type: e.src.type || 'cannon' }, m: e.m, back: e.back }); if (e.src.team === me) { st.hits++; if (e.back) st.back++; } if (e.back) shake = Math.max(shake, 3); }
     else if (e.k === 'die') { if (u.team !== me) st.kills++; else st.lost++; if (vis(u)) { parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.45, r: 1.3, c: types ? COL[u.type] : side(u.team) }, { k: 'spark', x: u.x, y: u.y, t: 0, T: 0.5, n: 14, s: 0, c: side(u.team), r: 1.2 }); shake = Math.max(shake, 6); snd(u.team !== me ? 'kill' : 'lost', u); } }
     else if (e.k === 'dash') { if (vis(u)) { snd('dash', u); parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.35, r: 0.8, c: '#ffffffb0' }); } }
+    else if (e.k === 'warp') { u.px = u.x; u.py = u.y; if (vis(u) || sim.lit(me, e.x, e.y)) { snd('dash', u); for (const [x, y] of [[e.x, e.y], [u.x, u.y]]) parts.push({ k: 'ring', x, y, t: 0, T: 0.45, r: 1, c: '#c77dff' }); } }
     else if (e.k === 'spawn') { if (u.team === me) { snd('drop', u); parts.push({ k: 'ring', x: u.x, y: u.y, t: 0, T: 0.4, r: 0.9, c: YOU }); } }
     else if (e.k === 'spot') { if (u.team !== me) { parts.push({ k: 'txt', x: u.x, y: u.y - 0.3, t: 0, T: 0.7, s: '!', c: FOE }); if (hyp(u.x - BASES[me].x, u.y - BASES[me].y) < 4.5 && now - (st.warn || -9) > 5) { st.warn = now; audio.play('warn'); } } }
     else if (e.k === 'heart') { const b = BASES[e.team]; parts.push({ k: 'ring', ...b, t: 0, T: 0.7, r: 3.6, c: side(e.team) }, { k: 'ring', ...b, t: 0, T: 0.5, r: 2.4, c: '#fff' }); shake = 16; if (!link) slow = 0.35; snd('blast', b); audio.play(e.team !== me ? 'take' : 'taken'); st.say = null; if (e.team !== me) { st.took = true; say('You took a heart! They got two free units', 2.4); } else { say('You lost a heart. Two free units: hit back!', 2.6); } st.low = Math.max(st.low, sim.hearts(1 - me) - sim.hearts(me)); }
@@ -204,11 +216,12 @@ const ICON = { blade: new Path2D('M1-12C2-6 9-3 9 4 9 9 5 12 0 12-5 12-9 9-9 4-9
 const disc = (x, y, r, c) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.fill(); };
 function text(s, x, y, size, c) { g.font = `900 ${size}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = size * 0.32; g.strokeStyle = INK; g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y); }
 const box = (x, y, w, h, r, c) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = c; g.fill(); };
+function path(pts, c, w, dash) { let a = 0; for (let i = 1; i <= pts.length; i++) if (i === pts.length || hyp(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) > 1.6) { poly(pts.slice(a, i).map(([x, y]) => [sx(x, y), sy(x, y)]), c, w, dash); a = i; } } // a route, broken where it goes through a portal
 function poly(pts, c, w, dash) { g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.setLineDash(dash || []); g.lineDashOffset = -now * 30; g.stroke(); g.setLineDash([]); }
 function unit(u, k) {
   const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, X = sx(x, y), Y = sy(x, y), dead = u.hp <= 0, r = C * 0.36 * (dead ? Math.max(0, 1 - (sim.t - u.diedT) / 0.4) : 1 + 0.12 * Math.max(0, 1 - (sim.t - u.atkT) / 0.15)), col = types || !playing ? COL[u.type] || side(u.team) : side(u.team), q = Math.max(0, u.hp / u.max), on = sel.has(u.id) || drag?.set?.has(u.id) || drag?.pre?.has(u.id), f = turn(u.face); if (r < 1) return;
   if (u.run > sim.t && u.go && !dead) { const mx = sx(u.x, u.y) - sx(u.px, u.py), my = sy(u.x, u.y) - sy(u.px, u.py), l = hyp(mx, my); if (l > 0.01) { const ux = mx / l, uy = my / l, fade = Math.min(1, (u.run - sim.t) * 3); for (const [o, al] of [[1.25, 0.18], [0.65, 0.3]]) { g.globalAlpha = al * fade; disc(X - ux * r * o * 1.4, Y - uy * r * o * 1.4, r + 4, side(u.team)); } g.globalAlpha = 0.85 * fade; for (const o of [-0.55, 0, 0.55]) { const bx = X - ux * r * (1.1 - Math.abs(o) * 0.3) - uy * o * r, by = Y - uy * r * (1.1 - Math.abs(o) * 0.3) + ux * o * r, len = r * (1.6 + ((now * 9 + o * 3) % 1) * 1.0); poly([[bx, by], [bx - ux * len, by - uy * len]], '#fff', 4); } g.globalAlpha = 1; } } // running: speed lines behind it
-  if (on) { const rr = r * 1.5 + 1.5 * Math.sin(now * 8); g.beginPath(); g.arc(X, Y, rr, 0, 7); g.fillStyle = '#ffffff26'; g.fill(); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); g.lineWidth = 4.5; g.strokeStyle = '#fff'; g.stroke(); const ay = Y - rr - 9 - 3 * Math.abs(Math.sin(now * 5)), a = C * 0.17; g.beginPath(); g.moveTo(X - a, ay - a); g.lineTo(X + a, ay - a); g.lineTo(X, ay + a * 0.6); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = INK; g.stroke(); g.fillStyle = '#fff'; g.fill(); } // picked: ring and arrow
+  if (on) { const rr = r * 1.5 + 1.5 * Math.sin(now * 8); g.beginPath(); g.arc(X, Y, rr, 0, 7); g.fillStyle = '#3fe6ff22'; g.fill(); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); g.lineWidth = 4.5; g.strokeStyle = PICK; g.stroke(); const ay = Y - rr - 9 - 3 * Math.abs(Math.sin(now * 5)), a = C * 0.17; g.beginPath(); g.moveTo(X - a, ay - a); g.lineTo(X + a, ay - a); g.lineTo(X, ay + a * 0.6); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = INK; g.stroke(); g.fillStyle = PICK; g.fill(); } // picked: ring and arrow
   disc(X, Y, r + 4, side(u.team)); disc(X, Y, r, '#2b3040'); g.save(); g.beginPath(); g.arc(X, Y, r, 0, 7); g.clip(); g.fillStyle = sim.t - u.hurtT < 0.07 ? '#fff' : col; g.fillRect(X - r, Y + r - 2 * r * q, 2 * r, 2 * r * q); g.restore(); // it drains like a tank as it gets hurt
   if (u.type) { g.save(); g.translate(X, Y); g.scale(r / 17, r / 17); g.fillStyle = INK; g.fill(ICON[u.type], 'evenodd'); g.restore(); }
   g.lineCap = 'round'; g.beginPath(); g.arc(X, Y, r + 6, f - 1.15, f + 1.15); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); g.lineWidth = 4.5; g.strokeStyle = '#fff'; g.stroke(); // front plate
@@ -231,6 +244,11 @@ function draw(k, dt) {
   for (const u of [...own, ...foes]) unit(u, k);
   // fog: everything you cannot see is dark
   if (!sim.over) { const q = 12, fw = (land ? H : W) * q, fh = (land ? W : H) * q; if (fog.width !== fw || fog.height !== fh) { fog.width = fw; fog.height = fh; } fx.globalCompositeOperation = 'source-over'; fx.clearRect(0, 0, fw, fh); fx.fillStyle = '#0d1018d8'; fx.fillRect(0, 0, fw, fh); fx.globalCompositeOperation = 'destination-out'; for (const [x, y, r] of sim.E[me]) { const X = (land ? H - vy(y) : vx(x)) * q, Y = (land ? vx(x) : vy(y)) * q, G = fx.createRadialGradient(X, Y, (r - 0.5) * q, X, Y, (r + 0.15) * q); G.addColorStop(0, '#000'); G.addColorStop(1, '#0000'); fx.fillStyle = G; fx.beginPath(); fx.arc(X, Y, (r + 0.15) * q, 0, 7); fx.fill(); } g.imageSmoothingEnabled = true; g.drawImage(fog, ox, oy, MW, MH); }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = MAP[y][x]; if (k !== 'h' && k !== 'g') continue; const X = Math.min(sx(x, y), sx(x + 1, y + 1)), Y = Math.min(sy(x, y), sy(x + 1, y + 1));
+    if (k === 'h') { g.fillStyle = '#e8d6a633'; g.fillRect(X, Y, C + 0.5, C + 0.5); g.strokeStyle = '#e8d6a6'; g.lineWidth = 3; for (const [nx, ny, a0, b0, a1, b1] of [[0, -1, 0, 0, 1, 0], [1, 0, 1, 0, 1, 1], [0, 1, 0, 1, 1, 1], [-1, 0, 0, 0, 0, 1]]) if (tile(x + nx, y + ny) !== 'h') { g.beginPath(); g.moveTo(sx(x + a0, y + b0), sy(x + a0, y + b0)); g.lineTo(sx(x + a1, y + b1), sy(x + a1, y + b1)); g.stroke(); } } // raised ground: lighter, with a rim
+    else { g.fillStyle = '#2f7a3f55'; g.fillRect(X, Y, C + 0.5, C + 0.5); g.strokeStyle = '#59c46f'; g.lineWidth = 2.5; g.lineCap = 'round'; for (let i = 0; i < 5; i++) { const bx = X + C * (0.15 + 0.17 * i), by = Y + C * (0.45 + 0.3 * ((i * 7 + x + y) % 3) / 3); g.beginPath(); g.moveTo(bx, by + C * 0.2); g.lineTo(bx - C * 0.05, by); g.moveTo(bx, by + C * 0.2); g.lineTo(bx + C * 0.06, by - C * 0.02); g.stroke(); } } // tall grass
+  }
+  for (const [pi, pr] of (MAPS[sim.map].portals || []).entries()) for (const [x, y] of pr) { const X = sx(x + 0.5, y + 0.5), Y = sy(x + 0.5, y + 0.5), c = pi ? '#3fd0ff' : '#c77dff'; g.lineWidth = 4; for (let i = 0; i < 3; i++) { const a = now * (2 + i) * (i % 2 ? -1 : 1); g.beginPath(); g.arc(X, Y, C * (0.18 + i * 0.1), a, a + 4.2); g.strokeStyle = c; g.stroke(); } } // portals, each pair its own colour
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (MAP[y][x] === '#') { const X = Math.min(sx(x, y), sx(x + 1, y + 1)), Y = Math.min(sy(x, y), sy(x + 1, y + 1)); g.fillStyle = '#12141c'; g.fillRect(X, Y, C + 0.5, C + 0.5); g.fillStyle = '#3b4258'; g.fillRect(X, Y - C * 0.12, C + 0.5, C * 0.92); }
   g.restore();
   for (const w of sim.towers) { const here = sim.units.some((u) => u.hp > 0 && vis(u) && hyp(u.x - w.x, u.y - w.y) < 0.75), X = sx(w.x, w.y), Y = sy(w.x, w.y) - (here ? C * 0.72 : 0), c = w.own < 0 ? '#fff' : side(w.own), s = C * 0.3; g.beginPath(); g.moveTo(X - s, Y); g.quadraticCurveTo(X, Y - s * 1.35, X + s, Y); g.quadraticCurveTo(X, Y + s * 1.35, X - s, Y); g.fillStyle = c; g.strokeStyle = INK; g.lineWidth = 4; g.stroke(); g.fill(); disc(X, Y, s * 0.4, INK); g.globalAlpha = 1; if (w.p > 0 && (w.by === me || sim.lit(me, w.x, w.y))) { g.beginPath(); g.arc(X, sy(w.x, w.y), C * 0.58, -1.57, -1.57 + w.p * 6.28); g.lineWidth = 5; g.strokeStyle = side(w.by); g.stroke(); } }
@@ -240,8 +258,9 @@ function draw(k, dt) {
     for (const e of new Set(own.filter((u) => u.hp > 0 && u.mark).map((u) => u.mark))) { const f = sim.units.find((q) => q.id === e && q.hp > 0 && vis(q)); if (f) reticle(sx(f.x, f.y), sy(f.x, f.y), 0.9); } // what your units are focusing
     if (own.some((u) => u.hp > 0 && u.mark === -1)) { const b = sim.base[1 - me]; reticle(sx(b.x, b.y), sy(b.x, b.y), 1.5); }
     for (const u of own) if (u.hp > 0 && u.go && sim.t - u.ordT < 60) { const pts = route(u.x, u.y, u.gx, u.gy, me).map(([x, y]) => [sx(x, y), sy(x, y)]); poly(pts, '#ffd21f70', 3, [2, 8]); if (!u.raid) disc(sx(u.gx + 0.5, u.gy + 0.5), sy(u.gx + 0.5, u.gy + 0.5), 4, YOU); }
+    for (const u of own) if (u.hp > 0 && u.go && u.moving && !u.mark) { const X = sx(u.gx + 0.5, u.gy + 0.5), Y = sy(u.gx + 0.5, u.gy + 0.5); poly([[sx(u.x, u.y), sy(u.x, u.y)], [X, Y]], u.am ? '#ff5a4e70' : '#ffffff70', 2.5, [2, 8]); disc(X, Y, 4, u.am ? ATK : '#fff'); } // where each walking unit is headed
     holdCheck(); if (drag?.on) aim();
-    if (drag && drag.k === 'units' && !drag.on && !drag.held && (ctl === 'hold' || ctl === 'tap') && now - drag.t0 > 0.08) { const u = drag.u, X = sx(u.x, u.y), Y = sy(u.x, u.y), q = clamp((now - drag.t0) / HOLD, 0, 1); g.lineCap = 'round'; for (const [w, c] of [[11, INK], [6, '#7de0ff']]) { g.beginPath(); g.arc(X, Y, C * 0.86, -1.5708, -1.5708 + q * 6.2832); g.lineWidth = w; g.strokeStyle = c; g.stroke(); } } // the hold ring filling up
+    if (drag && drag.k === 'units' && !drag.on && !drag.held && (ctl === 'hold' || ctl === 'tap') && now - drag.t0 > 0.08) { const u = drag.u, X = sx(u.x, u.y), Y = sy(u.x, u.y), q = clamp((now - drag.t0) / HOLD, 0, 1); g.lineCap = 'round'; for (const [w, c] of [[11, INK], [6, '#fff']]) { g.beginPath(); g.arc(X, Y, C * 0.86, -1.5708, -1.5708 + q * 6.2832); g.lineWidth = w; g.strokeStyle = c; g.stroke(); } } // the hold ring filling up
     if (st.hint?.art && !drag) { const u = own.find((q) => q.hp > 0); if (u) { const q = (now * 0.6) % 1, e = clamp((q - 0.15) / 0.6, 0, 1), x0 = sx(u.x, u.y), y0 = sy(u.x, u.y), x1 = sx(u.x - 2.5, u.y - 3.5), y1 = sy(u.x - 2.5, u.y - 3.5); poly([[x0, y0], [x1, y1]], '#fff', 4, [3, 10]); disc(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e, 18, '#ffffffc8'); } }
   }
   for (const p of parts) { p.t += dt; const q = clamp(p.t / p.T, 0, 1), X = sx(p.x, p.y), Y = sy(p.x, p.y);
@@ -255,7 +274,8 @@ function aim() { // what will happen when you let go
   if (d.k === 'lasso') { g.beginPath(); d.path.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.lineJoin = g.lineCap = 'round'; g.lineWidth = C * 0.9; g.strokeStyle = '#ffffff1c'; g.stroke(); g.lineWidth = 3; g.setLineDash([6, 8]); g.strokeStyle = '#fff'; g.stroke(); g.setLineDash([]); return; }
   const us = mine().filter((u) => d.set.has(u.id)), E = sim.base[1 - me]; if (!us.length) return; const fb = onBase(d.x, d.y), f = fb ? sim.base[1 - me] : foeAt(d.x, d.y);
   if (f) { const X = sx(f.x, f.y), Y = sy(f.x, f.y); for (const u of us) poly([[sx(u.x, u.y), sy(u.x, u.y)], [X, Y]], '#ff5a4e', 4, [3, 9]); reticle(X, Y, fb ? 1.7 : 1.15); return; } const hitB = hyp(E.x - p.x, E.y - p.y) < 1.1; p.x = clamp(p.x, 0.1, W - 0.1); p.y = clamp(p.y, 0.1, H - 0.1); if (hitB) { p.x = E.x; p.y = E.y; }
-  for (const [u, gx, gy] of sim.plan(us, p.x, p.y)) { const X = sx(gx + 0.5, gy + 0.5), Y = sy(gx + 0.5, gy + 0.5); box(X - C * 0.42, Y - C * 0.42, C * 0.84, C * 0.84, 8, '#ffffff66'); poly(route(u.x, u.y, gx, gy, me).map(([x, y]) => [sx(x, y), sy(x, y)]), YOU, 4, [3, 9]); }
+  const mv = moveHeld(), col = mv ? '#fff' : ATK; for (const [u, gx, gy] of sim.plan(us, p.x, p.y)) { const X = sx(gx + 0.5, gy + 0.5), Y = sy(gx + 0.5, gy + 0.5); box(X - C * 0.42, Y - C * 0.42, C * 0.84, C * 0.84, 8, mv ? '#ffffff66' : '#ff5a4e55'); path(route(u.x, u.y, gx, gy, me), col, 4, [3, 9]); }
+  text(mv ? 'MOVE' : 'ATTACK', d.x, d.y - C * 1.15, C * 0.34, col);
   if (hitB) { g.beginPath(); g.arc(sx(E.x, E.y), sy(E.x, E.y), C * (1.15 + 0.08 * Math.sin(now * 12)), 0, 7); g.lineWidth = 5; g.strokeStyle = '#fff'; g.stroke(); }
   if (types) for (const e of sim.units) if (e.team !== me && e.hp > 0 && vis(e)) { const ms = us.map((u) => mult(u.type, e.type)), m = Math.max(...ms); if (m !== 1 && (m > 1 || us.length === 1)) text(m > 1 ? '×2' : '×½', sx(e.x, e.y), sy(e.x, e.y) - C * 0.7, C * 0.42, m > 1 ? '#fff' : '#aab2c8'); }
 }

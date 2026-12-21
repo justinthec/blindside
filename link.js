@@ -6,10 +6,10 @@ import { W, H, TYPES } from './sim.js';
 // t = who gave the order. An order only ever reaches that side's own units and base, whatever the other device sends.
 const num = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : null);
 export function run(sim, t, cmd) {
-  if (!Array.isArray(cmd) || sim.over) return false; const [op, a, b, c] = cmd;
+  if (!Array.isArray(cmd) || sim.over) return false; const [op, a, b, c, m] = cmd;
   if (op === 'go') {
     const x = num(b, 0.1, W - 0.1), y = num(c, 0.1, H - 0.1); if (x === null || y === null || !Array.isArray(a)) return false;
-    const us = sim.units.filter((u) => u.team === t && u.hp > 0 && a.includes(u.id)); if (!us.length) return false; sim.order(us, x, y); return true;
+    const us = sim.units.filter((u) => u.team === t && u.hp > 0 && a.includes(u.id)); if (!us.length) return false; sim.order(us, x, y, false, m !== 0); return true; // m = 0: a plain move
   }
   if (op === 'make') { if (!TYPES.includes(a)) return false; sim.base[t].next = a; return true; }
   if (op === 'hit') { // focus fire on one enemy this side can see

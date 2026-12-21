@@ -18,6 +18,7 @@ h1,h2,.big{font:900 1em/1.05 system-ui,-apple-system,"Segoe UI",Roboto,sans-seri
 #time{white-space:nowrap;font:900 16px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--panel);border-radius:9px;padding:7px 11px}#time.hot{background:#fff;color:var(--ink)}
 #pause{height:46px;border-radius:11px;background:var(--panel);display:grid;place-items:center}#pause svg{width:20px;fill:#fff}
 #bot{position:absolute;bottom:calc(8px + var(--sb));left:calc(8px + var(--sl));right:calc(8px + var(--sr));display:flex;justify-content:center;gap:7px;height:70px}
+#mv{position:absolute;left:calc(8px + var(--sl));bottom:calc(8px + var(--sb));width:84px;height:70px;border-radius:13px;background:var(--panel);border:4px solid #ffffff55;color:#fff;display:grid;place-content:center;gap:2px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}#mv b{font-size:17px;font-weight:900}#mv span{font-size:12px;opacity:.7}#mv.on{background:#fff;color:var(--ink);border-color:#fff}#bot{left:calc(100px + var(--sl))}
 #bot button{flex:0 1 104px;border-radius:13px;background:var(--panel);border:4px solid var(--panel);font-weight:900;font-size:15px;line-height:1.15;display:grid;place-content:center;justify-items:center;gap:3px}
 #bot .ty{background:var(--k);color:var(--ink);border-color:var(--k);opacity:.5}#bot .ty[aria-pressed=true]{opacity:1;border-color:#fff}#bot .ty span{display:flex;align-items:center;gap:4px;font-size:13px}#bot .ty span i{width:14px;height:14px;border-radius:50%;border:2px solid var(--ink)}
 #bot [data-k=all].on{border-color:#fff;background:#2b3040}#bot [data-k=all] span{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;max-width:80px}#bot [data-k=all] span i{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--ink)}
@@ -39,7 +40,7 @@ h1,h2,.big{font:900 1em/1.05 system-ui,-apple-system,"Segoe UI",Roboto,sans-seri
 <canvas id="c" aria-label="Battle map"></canvas>
 <div id="hud" class="hide">
  <div id="top"><div class="army" id="a0" aria-label="Your units"></div><div id="time"></div><div class="army" id="a1" aria-label="Enemy units"></div><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg></button></div>
- <div id="call"></div><div id="say" role="status" class="hide"></div><div id="bot"></div>
+ <div id="call"></div><div id="say" role="status" class="hide"></div><div id="bot"></div><button id="mv" aria-label="Hold for a plain move, no fighting"><b>MOVE</b><span>hold</span></button>
 </div>
 <div id="menu" class="sheet"><div><h1>Blindside</h1>
  <button class="mode" data-m="0"><span class="dots"><i></i><i></i><i></i><i></i></span><span><b>One unit</b><small>Every unit is the same. It's all about where you send them</small></span></button>

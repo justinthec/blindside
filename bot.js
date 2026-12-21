@@ -8,8 +8,8 @@ export class Bot {
   }
   pick() { const g = this.g; this.route = Math.floor(g.rnd() * 3); this.two = this.o.split && g.rnd() < 0.5; this.mass = this.o.mass + (g.rnd() < 0.5 ? 1 : 0); }
   y(v) { return this.team ? v : H - v; } // distance from my own back edge -> map y
-  go(us, x, y, key) { us = us.filter((u) => u.hp > 0 && this.job.get(u.id) !== key); if (!us.length) return; this.g.order(us, x, y); for (const u of us) this.job.set(u.id, key); }
-  via(r) { return { x: [0.8, 4.5, W - 0.8][r], y: H / 2 + (this.team ? -0.5 : 0.5) }; } // just short of the middle, the same for both sides
+  go(us, x, y, key, am = true) { us = us.filter((u) => u.hp > 0 && this.job.get(u.id) !== key); if (!us.length) return; this.g.order(us, x, y, false, am); for (const u of us) this.job.set(u.id, key); }
+  via(r) { return { x: [0.8, 4.5, W - 0.8][r], y: H / 2 + (this.team ? -0.5 : 0.5) }; } // just short of the middle, the same for both sides // just short of the middle, the same for both sides
   step(dt) {
     const g = this.g, o = this.o; if (g.over || g.t < o.idle) return; this.t -= dt; this.pT += dt; if (this.t > 0) return; this.t = o.every * (0.8 + g.rnd() * 0.4);
     const me = g.alive(this.team), foes = g.units.filter((u) => u.hp > 0 && u.team !== this.team && u.seen[this.team]), mem = g.mem[this.team], B = g.base[this.team], E = g.base[1 - this.team];
@@ -20,7 +20,7 @@ export class Bot {
       L.forEach((u, i) => { used.add(u); if (u.foe) return; const e = near.reduce((a, b) => (hyp(u.x - b.x, u.y - b.y) - mult(u.type, b.type) < hyp(u.x - a.x, u.y - a.y) - mult(u.type, a.type) ? b : a)); this.fight(u, e, i); });
     }
     const them = g.alive(1 - this.team).length; // both sides can see how many mechs the other has, just not where
-    if (o.mend) for (const u of me) if (!used.has(u) && u.hp < 40 && !u.foe && !u.atB && hyp(u.x - E.x, u.y - E.y) > 3) { used.add(u); if (this.wave) this.wave.delete(u.id); this.go([u], B.x, this.y(3), 'mend'); }
+    if (o.mend) for (const u of me) if (!used.has(u) && u.hp < 40 && !u.foe && !u.atB && hyp(u.x - E.x, u.y - E.y) > 3) { used.add(u); if (this.wave) this.wave.delete(u.id); this.go([u], B.x, this.y(3), 'mend', false); }
     let free = me.filter((u) => !used.has(u));
     if (o.towers && this.phase === 'gather') for (const w of TOWERS.map((q, i) => g.towers[i])) { if (w.own === this.team || !free.length) continue; if (o.scout === false && w.own >= 0) continue; const held = me.some((u) => this.job.get(u.id) === 'tw' + w.x); if (held) { free = free.filter((u) => this.job.get(u.id) !== 'tw' + w.x); continue; } if (free.length < 3) break; const u = free.reduce((a, b) => (pathLen(b.x, b.y, clampT(w.x, W), clampT(w.y, H)) < pathLen(a.x, a.y, clampT(w.x, W), clampT(w.y, H)) ? b : a)); this.go([u], w.x, w.y, 'tw' + w.x); free = free.filter((q) => q !== u); }
     if (this.phase === 'gather') {
@@ -34,7 +34,7 @@ export class Bot {
     groups.forEach((G, gi) => {
       const r = gi ? 2 - (this.route === 1 ? 0 : this.route) : this.route, v = this.via(r), c = { x: G.reduce((n, u) => n + u.x, 0) / G.length, y: G.reduce((n, u) => n + u.y, 0) / G.length }, close = foes.filter((e) => hyp(e.x - c.x, e.y - c.y) < 4);
       const pow = G.reduce((n, u) => n + u.hp, 0) * G.length, foe = close.reduce((n, e) => n + e.hp, 0) * close.length;
-      if (o.retreat && close.length && foe > pow * 1.9 && hyp(c.x - E.x, c.y - E.y) > 3) { this.go(G, B.x, this.y(3), 'run' + Math.floor(this.pT / 4)); for (const u of G) this.wave.delete(u.id); return; }
+      if (o.retreat && close.length && foe > pow * 1.9 && hyp(c.x - E.x, c.y - E.y) > 3) { this.go(G, B.x, this.y(3), 'run' + Math.floor(this.pT / 4), false); for (const u of G) this.wave.delete(u.id); return; }
       // keep going: units fight whatever blocks them. Only step aside to flank something that is already busy
       const hot = close.filter((e) => e.foe && hyp(e.x - c.x, e.y - c.y) < 3.2); for (const u of G) if (hot.length && !u.foe && !u.atB && this.job.get(u.id) !== 'f' && g.rnd() < o.flank * 0.6) this.fight(u, hot[Math.floor(g.rnd() * hot.length)], 0);
       const past = this.team ? c.y > v.y - 0.8 : c.y < v.y + 0.8; if (past) this.leg |= 1 << gi; if (!(this.leg & (1 << gi))) { this.go(G.filter((u) => !u.foe), v.x, v.y, 'via' + gi); return; }
