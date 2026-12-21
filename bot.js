@@ -25,6 +25,7 @@ export class Bot {
     if (o.towers && this.phase === 'gather') for (const w of TOWERS.map((q, i) => g.towers[i])) { if (w.own === this.team || !free.length) continue; if (o.scout === false && w.own >= 0) continue; const held = me.some((u) => this.job.get(u.id) === 'tw' + w.x); if (held) { free = free.filter((u) => this.job.get(u.id) !== 'tw' + w.x); continue; } if (free.length < 3) break; const u = free.reduce((a, b) => (pathLen(b.x, b.y, clampT(w.x, W), clampT(w.y, H)) < pathLen(a.x, a.y, clampT(w.x, W), clampT(w.y, H)) ? b : a)); this.go([u], w.x, w.y, 'tw' + w.x); free = free.filter((q) => q !== u); }
     if (this.phase === 'gather') {
       const home = { x: 4.5, y: this.y(3.6) }; this.go(free.filter((u) => !u.foe), home.x, home.y, 'home' + Math.floor(this.pT / 6));
+      if (o.hold) return; // a turtle, for tests: never attacks
       const full = me.length >= Math.min(g.R.cap, this.mass) && (!o.timing || me.length >= them), open = o.timing && me.length >= 3 && me.length >= them + 2; if (full || open || this.pT > 26) { this.phase = 'go'; this.pT = 0; this.wave = new Set(me.map((u) => u.id)); this.leg = 0; this.danger(foes, mem); }
       return;
     }

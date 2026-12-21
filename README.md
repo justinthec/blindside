@@ -6,6 +6,7 @@ Play: https://www.jchan.me/blindside/
 
 - **One unit**: every unit is the same; it's all about where you send them.
 - **Counters**: red beats green, green beats blue, blue beats red. Scout, then build the answer.
+- **Eyes**: stand on one to take it and light up the area around it. When the clock runs out, whoever holds more eyes wears the other base down, so sitting at home loses.
 - Play against the computer (Easy, Normal, Hard) or a friend: tap **Friend**, send the link, and when they open it you can invite each other to a match. No accounts.
 
 ## How two-player works
