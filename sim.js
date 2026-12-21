@@ -49,7 +49,7 @@ function next(f, x, y) { let best = null, bd = f[y * W + x]; for (let dx = -1; d
 export class Game {
   constructor(types = false, seed = 1, rules) {
     this.R = { ...R, ...rules }; this.types = types; this.s = seed >>> 0 || 1; this.t = 0; this.units = []; this.ev = []; this.over = null; this.id = 1;
-    this.base = BASES.map((b) => ({ ...b, hp: this.R.hearts * this.R.heart, calm: 0, gt: 0, build: 0, next: 'blade', rally: null }));
+    this.base = BASES.map((b) => ({ ...b, hp: this.R.hearts * this.R.heart, calm: 0, gt: 0, build: 0, next: 'blade' }));
     this.towers = TOWERS.map((t) => ({ ...t, own: -1, p: 0, by: -1 }));
     this.mem = [[], []]; // what each side last saw
     for (const t of [0, 1]) for (let i = 0; i < this.R.start; i++) this.spawn(t, types ? TYPES[i % 3] : null, i);
@@ -60,7 +60,7 @@ export class Game {
   hearts(t) { return Math.max(0, Math.ceil(this.base[t].hp / this.R.heart - 1e-6)); }
   spawn(team, type) {
     const b = this.base[team], f = team ? 1 : -1, u = { id: this.id++, team, type, hp: this.R.hp, max: this.R.hp, x: b.x, y: b.y + f * 1.0, face: f * 1.5708, gx: 0, gy: 0, go: false, foe: null, cd: 0.3, born: this.t, hurtT: -9, atkT: -9, stun: 0, seen: [false, false] };
-    u.seen[team] = true; this.units.push(u); const r = b.rally || { x: b.x, y: b.y + f * 2 }; this.order([u], r.x, r.y, true); this.ev.push({ k: 'spawn', u }); return u;
+    u.seen[team] = true; this.units.push(u); this.order([u], b.x, b.y + f * 2, true); this.ev.push({ k: 'spawn', u }); return u;
   }
   // free tiles round a point, nearest first, so a group ends up side by side instead of on top of each other
   slots(x, y, n, skip) {
@@ -91,9 +91,14 @@ export class Game {
     for (const [b, gx, gy] of this.plan(us, x, y)) { const R = this.R;
       // running from a fight: a unit hurt or fighting a moment ago, sent away from its enemy, gets a short burst of speed
       if (R.runT && this.t - (b.runAt ?? -99) > R.runCd && (this.t - b.hurtT < 1.5 || b.foe)) { const e = this.units.find((q) => q.id === b.foe) || b.lastBy, w = next(field(gx, gy), Math.floor(b.x), Math.floor(b.y));
-        if (e && w && angle(atan2(w[1] + 0.5 - b.y, w[0] + 0.5 - b.x), atan2(e.y - b.y, e.x - b.x)) > 1.75) { b.runAt = this.t; b.run = this.t + R.runT; } }
-      b.gx = gx; b.gy = gy; b.go = true; b.ordT = this.t; b.raid = raid; }
+        if (e && w && angle(atan2(w[1] + 0.5 - b.y, w[0] + 0.5 - b.x), atan2(e.y - b.y, e.x - b.x)) > 1.75) { b.runAt = this.t; b.run = this.t + R.runT; this.ev.push({ k: 'dash', u: b }); } }
+      b.mark = null; b.gx = gx; b.gy = gy; b.go = true; b.ordT = this.t; b.raid = raid; }
     if (!quiet) this.ev.push({ k: 'order', team: us[0].team });
+  }
+  // focus fire: these units go after one enemy and shoot only it, until it dies or is lost in the dark
+  focus(us, e) {
+    us = us.filter((u) => u.hp > 0 && u.team !== e.team); if (!us.length || this.over || e.hp <= 0 || !e.seen[us[0].team]) return;
+    for (const u of us) { u.mark = e.id; u.go = false; u.raid = false; u.ordT = this.t; } this.ev.push({ k: 'order', team: us[0].team, focus: e });
   }
   eyes(t) { const e = this.alive(t).map((u) => [u.x, u.y, this.R.sight]); e.push([this.base[t].x, this.base[t].y, this.R.baseSight]); for (const w of this.towers) if (w.own === t) e.push([w.x, w.y, this.R.towerSight]); return e; }
   lit(t, x, y) { return this.E[t].some((e) => hyp(e[0] - x, e[1] - y) < e[2]); }
@@ -127,13 +132,19 @@ export class Game {
     const L = this.units.filter((u) => u.hp > 0);
     for (const u of L) {
       u.cd -= dt; u.px0 = u.x; u.py0 = u.y; if (u.kx || u.ky) { this.move(u, u.kx * dt, u.ky * dt); const k = Math.max(0, 1 - dt * 4); u.kx *= k; u.ky *= k; if (hyp(u.kx, u.ky) < 0.2) u.kx = u.ky = 0; } if (u.stun > 0) { u.stun -= dt; u.foe = null; u.moving = false; continue; }
+      let mk = u.mark ? L.find((e) => e.id === u.mark && e.hp > 0 && e.seen[u.team]) : null;
+      if (u.mark && !mk) { u.mark = null; u.gx = Math.max(0, Math.min(W - 1, Math.floor(u.x))); u.gy = Math.max(0, Math.min(H - 1, Math.floor(u.y))); } // gone: stay here
+      if (mk && hyp(mk.x - u.x, mk.y - u.y) > R.range) { // walk up to the marked enemy, ignoring the rest
+        const n = next(field(Math.floor(mk.x), Math.floor(mk.y)), Math.floor(u.x), Math.floor(u.y)), x = n ? n[0] + 0.5 : mk.x, y = n ? n[1] + 0.5 : mk.y, d = hyp(x - u.x, y - u.y) || 1, a = atan2(y - u.y, x - u.x), da = ((a - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI;
+        u.face += Math.max(-5 * dt, Math.min(5 * dt, da)); u.foe = null; u.atB = false; u.moving = true; this.move(u, ((x - u.x) / d) * R.speed * dt, ((y - u.y) / d) * R.speed * dt); continue;
+      }
       // standing still: step up to an enemy you can see nearby, then walk back to your post
       let prey = null; if (!u.go) { let pd = R.chase; for (const e of L) if (e.team !== u.team && e.hp > 0 && e.seen[u.team]) { const d = hyp(e.x - u.x, e.y - u.y); if (d < pd && hyp(e.x - u.gx - 0.5, e.y - u.gy - 0.5) < R.chase + 0.8) { pd = d; prey = e; } } if (!prey && hyp(u.gx + 0.5 - u.x, u.gy + 0.5 - u.y) > 0.6) u.go = true; }
       const way = u.go ? next(field(u.gx, u.gy), Math.floor(u.x), Math.floor(u.y)) : null, tx = way ? way[0] + 0.5 : u.gx + 0.5, ty = way ? way[1] + 0.5 : u.gy + 0.5, dir = atan2(ty - u.y, tx - u.x);
       // who to shoot: keep the current target, else the nearest. Moving units fight whatever is in front of them; sent away, they do not turn round
-      let foe = null, fd = 1e9; for (const e of L) if (e.team !== u.team && e.hp > 0) { const d = hyp(e.x - u.x, e.y - u.y); if (d > R.range || (u.go && angle(atan2(e.y - u.y, e.x - u.x), dir) > 1.75)) continue;
+      let foe = mk, fd = 1e9; if (!mk) for (const e of L) if (e.team !== u.team && e.hp > 0) { const d = hyp(e.x - u.x, e.y - u.y); if (d > R.range || (u.go && angle(atan2(e.y - u.y, e.x - u.x), dir) > 1.75)) continue;
                 const s = d - (u.foe === e.id ? 0.5 : 0) - (this.types ? (mult(u.type, e.type) - 1) * 0.5 : 0); if (s < fd) { fd = s; foe = e; } }
-      const B = this.base[1 - u.team]; let atB = false; if ((!foe || u.raid) && hyp(B.x - u.x, B.y - u.y) < R.range + 0.35 && (!u.go || angle(atan2(B.y - u.y, B.x - u.x), dir) < 1.75)) atB = true; if (atB) foe = null; // sent at the base: hit the base, whoever is shooting
+      const B = this.base[1 - u.team]; let atB = false; if (!mk && (!foe || u.raid) && hyp(B.x - u.x, B.y - u.y) < R.range + 0.35 && (!u.go || angle(atan2(B.y - u.y, B.x - u.x), dir) < 1.75)) atB = true; if (atB) foe = null; // sent at the base: hit the base, whoever is shooting
       const tgt = foe || (atB ? B : null); u.foe = foe ? foe.id : null; u.atB = atB; const want = tgt ? atan2(tgt.y - u.y, tgt.x - u.x) : u.go ? dir : u.face, da = ((want - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI; u.face += Math.max(-5 * dt, Math.min(5 * dt, da));
       if (tgt) { u.moving = false; u.gave = foe || atB ? this.t : u.gave; if (u.cd <= 0 && Math.abs(da) < 0.6) { u.cd = R.rate * (0.94 + this.rnd() * 0.12); u.atkT = this.t; const D = R.dmg * R.rate; this.ev.push({ k: 'shot', u, e: tgt }); if (foe) this.hurt(foe, D, u, mult(u.type, foe.type), angle(atan2(u.y - foe.y, u.x - foe.x), foe.face) > R.arc); else this.hurtBase(1 - u.team, D, u); if (this.over) return; } continue; }
       if (prey) { const n = next(field(Math.floor(prey.x), Math.floor(prey.y)), Math.floor(u.x), Math.floor(u.y)), x = n ? n[0] + 0.5 : prey.x, y = n ? n[1] + 0.5 : prey.y, d = hyp(x - u.x, y - u.y) || 1; u.moving = true; this.move(u, ((x - u.x) / d) * R.speed * dt, ((y - u.y) / d) * R.speed * dt); continue; }

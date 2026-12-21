@@ -12,7 +12,10 @@ export function run(sim, t, cmd) {
     const us = sim.units.filter((u) => u.team === t && u.hp > 0 && a.includes(u.id)); if (!us.length) return false; sim.order(us, x, y); return true;
   }
   if (op === 'make') { if (!TYPES.includes(a)) return false; sim.base[t].next = a; return true; }
-  if (op === 'rally') { const x = num(a, 0.1, W - 0.1), y = num(b, 0.1, H - 0.1); if (x === null || y === null) return false; sim.base[t].rally = { x, y }; return true; }
+  if (op === 'hit') { // focus fire on one enemy this side can see
+    if (!Array.isArray(a) || !Number.isInteger(b)) return false; const e = sim.units.find((q) => q.id === b && q.team !== t && q.hp > 0 && q.seen[t]); if (!e) return false;
+    const us = sim.units.filter((u) => u.team === t && u.hp > 0 && a.includes(u.id)); if (!us.length) return false; sim.focus(us, e); return true;
+  }
   return false;
 }
 
