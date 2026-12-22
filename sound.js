@@ -1,9 +1,9 @@
 // All sound is made here, no files: giant metal robots, plus a drum-and-bass score that heats up with the fight.
 // Each mech has its own voice: Blade rings high, Shield clanks low, Cannon booms.
 const rnd = (a, b) => a + Math.random() * (b - a);
-const GAP = { slash: 0.09, thrust: 0.1, fire: 0.1, strong: 0.09, hit: 0.07, weak: 0.1, back: 0.16, step: 0.07, shell: 0.09, warn: 0.3, drop: 0.12 };
+const GAP = { slash: 0.09, thrust: 0.1, fire: 0.1, strong: 0.09, hit: 0.07, weak: 0.1, back: 0.16, step: 0.07, shell: 0.09, warn: 0.3, drop: 0.12, knock: 0.09 };
 // level per sound, set by measuring each one (mech/soundtest.js): explosions on top, then big hits, then swings, footsteps underneath
-const LV = { slash: 7.50, thrust: 7.33, fire: 1.30, dash: 1.57, bash: 0.71, lob: 1.45, blast: 1.12, stun: 2.82, kill: 1.20, lost: 1.19, drop: 0.51, warn: 4.07, take: 1.48, taken: 1.74, click: 7.24, start: 0.81, ack: 2.40, attack: 3.59, error: 2.09, plan: 1.27, go: 0.72, count: 0.75, fight: 0.84, win: 0.54, lose: 0.51, voice: 1.38, step: 2.51, hit: 2.82, strong: 2.37, weak: 5.82, back: 2.16 };
+const LV = { slash: 7.50, thrust: 7.33, fire: 1.30, dash: 1.57, bash: 0.71, lob: 1.45, blast: 1.12, stun: 2.82, kill: 1.20, lost: 1.19, drop: 0.51, warn: 4.07, take: 1.48, taken: 1.74, click: 7.24, start: 0.81, ack: 2.40, attack: 3.59, error: 2.09, plan: 1.27, go: 0.72, count: 0.75, fight: 0.84, win: 0.54, lose: 0.51, voice: 1.38, step: 2.51, hit: 2.82, strong: 2.37, weak: 5.82, back: 2.16, knock: 2.40 };
 
 export class Sound {
   constructor(sfxOn = true, musicOn = true) { this.sfxOn = sfxOn; this.musicOn = musicOn; this.ctx = null; this.last = {}; this.W = 20; this.land = false; this.mode = 'menu'; this.heat = 0; this.beat = 0; this.next = 0; this.paused = false; }
@@ -78,6 +78,7 @@ export class Sound {
       case 'taken': { const b = B(0.6); this.thud(b, 50, 0.4, 0.7); [466, 370, 277].forEach((f, i) => { this.tone(b, 'sawtooth', f, f, 0.22 + i * 0.1, 0.11, i * 0.13, 0.015); this.tone(b, 'square', f / 2, f / 2, 0.22, 0.05, i * 0.13, 0.01); }); break; }
       case 'click': { const b = B(0); this.tone(b, 'triangle', 900, 1300, 0.035, 0.22); this.air(b, 'highpass', 4000, 4000, 0.015, 0.12); break; }
       case 'start': { const b = B(0.8); this.thud(b, 45, 0.6, 1); this.metal(b, 147, 1.6, 0.4); this.air(b, 'bandpass', 600, 5000, 0.5, 0.3, 0, 1, 0.08); break; }
+      case 'knock': { const b = B(0.12); this.thud(b, 150, 0.07, 0.5); this.metal(b, rnd(560, 700), 0.16, 0.14); this.air(b, 'bandpass', 2600, 1200, 0.04, 0.2); break; }
       case 'ack': { const b = B(0.1); this.tone(b, 'triangle', 587, 587, 0.05, 0.24); this.tone(b, 'triangle', 880, 880, 0.08, 0.24, 0.055); break; }
       case 'attack': { const b = B(0.2); this.tone(b, 'sawtooth', 587, 587, 0.05, 0.11); this.tone(b, 'sawtooth', 440, 440, 0.05, 0.11, 0.06); this.tone(b, 'sawtooth', 880, 880, 0.12, 0.13, 0.12); break; }
       case 'error': { const b = B(0); this.tone(b, 'square', 175, 165, 0.08, 0.13); this.tone(b, 'square', 147, 139, 0.13, 0.13, 0.1); break; }
