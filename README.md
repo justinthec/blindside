@@ -7,13 +7,13 @@ Play: https://www.jchan.me/blindside/
 - **One unit**: every unit is the same; it's all about where you send them.
 - **Counters**: fire burns leaf, leaf drinks water, water puts out fire. Scout, then build the answer.
 - **Eyes**: stand on one to take it and light up the area around it. When the clock runs out, whoever holds more eyes wears the other base down, so sitting at home loses.
-- **Move or attack-move**: a plain move (white path) walks there without fighting; an attack-move (red path) stops to fight what it meets on the way. The big button in the bottom-left corner (Alt or M on a keyboard) switches between them while you hold it. In **Sweep**, orders are plain moves and you hold **ATTACK**. In the other profiles, orders are attack-moves and you hold **MOVE**. Walking units show a faint line to where they are headed, in the same colours.
+- **Fight or retreat**: every order is an attack-move: units stop to fight what they meet on the way (yellow path). The one exception is worked out for you: drag units that have an enemy close by away from it, and it is a retreat (white path, marked RETREAT before you let go). They run without stopping, and go back to fighting as usual once nobody is close.
 - **Controls**: four profiles to try, switched from the menu or the pause screen (or open the page with `?ctl=hold`, `?ctl=lasso` or `?ctl=tap`):
-  - **Sweep** (the original): drag a unit to move it; units your finger slides over come along, except units already walking somewhere, and a fast flick moves just the one unit.
+  - **Sweep** (the original): drag a unit to move it; units your finger slides over come along, except units already walking somewhere, or when it is a retreat, and a fast flick moves just the one unit.
   - **Hold**: a quick drag moves only the unit under your finger (or all your picks, if it is one of them). Hold a unit until its blue ring fills, then drag, to move your picks or the units touching it.
   - **Lasso**: draw a loop round units, or swipe a line across them, to pick them. Dragging a picked unit moves all your picks; any other unit moves alone.
   - **Tap**: tap units to pick them, then tap where they go. After an order, the next unit you tap starts a new pick. Hold a unit to pick only it. Any drag is a box pick.
-  - In every profile: tap the ground or an enemy to send your picks, double-tap a unit for its group, two-finger tap (or the ✕ on the picked button) to drop your picks, and hold one unit while a second finger taps others to add them. Outside Sweep, picks stay picked after an order.
+  - In every profile: each finger has its own drag, so two thumbs can move two groups at once. Tap the ground or an enemy to send your picks, double-tap a unit for its group, two-finger tap (or the ✕ on the picked button) to drop your picks, and hold one unit while a second finger taps others to add them. Outside Sweep, picks stay picked after an order.
 - **Maps**: all on the Crossroads layout. **Crossroads** is plain; **High Ground** puts the eyes on raised ground that nobody below can see onto unless right next to it; **Portals** has two pairs of portals that take you across the map (routes use them when shorter); **Tall Grass** hides units in it from anyone not right next to them, until they shoot. In a friend match the inviter's map is used.
 - Play against the computer (Easy, Normal, Hard) or a friend: tap **Friend**, send the link, and when they open it you can invite each other to a match. No accounts.
 
@@ -21,7 +21,7 @@ Play: https://www.jchan.me/blindside/
 
 Play: https://www.jchan.me/blindside/lab/
 
-Blindside asks a thumb to steer six separate units, so it keeps growing controls (four schemes, a MOVE button, double-taps). Each prototype in `lab/` starts from one thing a thumb does well, and tests one question. The original game is not touched by any of them; its last version before the lab is tagged `classic-v1`.
+Blindside asks a thumb to steer six separate units, so it keeps growing controls (four schemes, double-taps, two-finger taps). Each prototype in `lab/` starts from one thing a thumb does well, and tests one question. The original game is not touched by any of them; its last version before the lab is tagged `classic-v1`.
 
 | Prototype | The one gesture | The question it tests |
 |---|---|---|

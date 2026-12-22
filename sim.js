@@ -90,7 +90,7 @@ export const atan2 = (y, x) => { if (x === 0 && y === 0) return 0; const ax = x 
 export const hyp = (x, y) => Math.sqrt(x * x + y * y);
 const inB = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
 export const wall = (x, y) => !inB(x, y) || MAP[y][x] === '#', solid = (x, y) => wall(x, y) || BASES.some((b) => b.x === x + 0.5 && b.y === y + 0.5);
-export const tile = (x, y) => (inB(x, y) ? MAP[y][x] : '#'), NEAR = 1.3; // how close you must be to see into grass or up onto high ground
+export const tile = (x, y) => (inB(x, y) ? MAP[y][x] : '#'), NEAR = 1.3, THREAT = 3.2; // THREAT: an enemy this close makes walking away a retreat. NEAR: how close you must be to see into grass or up onto high ground
 export const mult = (a, b) => (!a || !b || a === b ? 1 : BEATS[a] === b ? R.good : R.bad);
 export const angle = (a, b) => Math.abs(((a - b + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI);
 
@@ -147,21 +147,34 @@ export class Game {
     }
     return out;
   }
-  order(us, x, y, quiet, am = true) { // am: attack-move, stopping to fight what they meet. Otherwise a plain move: no fighting until they get there
-    us = us.filter((u) => u.hp > 0); if (!us.length || this.over) return; const E = this.base[1 - us[0].team], raid = hyp(E.x - x, E.y - y) < 1.3;
+  // Is this order a retreat? It is when units with an enemy close by are sent away from it: further off than they are now, not towards it
+  // or past it, and not into the arms of somebody else. A group retreats together, so one hurt unit's friends don't stop to fight
+  fleeing(us, x, y) {
+    us = us.filter((u) => u.hp > 0); if (!us.length) return false; const t = us[0].team, E = this.base[1 - t]; if (hyp(E.x - x, E.y - y) < 1.3) return false; let cx = 0, cy = 0; for (const u of us) { cx += u.x; cy += u.y; }
+    const vx = x - cx / us.length, vy = y - cy / us.length, v = hyp(vx, vy); if (v < 0.3) return false; const seen = this.units.filter((e) => e.team !== t && e.hp > 0 && e.seen[t]); let any = false;
+    for (const u of us) {
+      const near = seen.filter((e) => hyp(e.x - u.x, e.y - u.y) < THREAT); if (!near.length) continue; let d0 = 1e9, d1 = 1e9, n = null;
+      for (const e of near) { const d = hyp(e.x - u.x, e.y - u.y); if (d < d0) { d0 = d; n = e; } d1 = Math.min(d1, hyp(e.x - u.x - vx, e.y - u.y - vy)); }
+      if (d1 < d0 + 0.3 || (vx * (n.x - u.x) + vy * (n.y - u.y)) / (v * (d0 || 1)) > 0.17 || seen.some((e) => !near.includes(e) && hyp(e.x - u.x - vx, e.y - u.y - vy) < this.R.range)) return false; any = true;
+    }
+    return any;
+  }
+  // am: attack-move, stopping to fight what they meet (unless it is a retreat). Otherwise a plain move: no fighting until they get there
+  order(us, x, y, quiet, am = true) {
+    us = us.filter((u) => u.hp > 0); if (!us.length || this.over) return; const E = this.base[1 - us[0].team], raid = hyp(E.x - x, E.y - y) < 1.3, flee = am && !quiet && this.fleeing(us, x, y); if (flee) am = false;
     for (const [b, gx, gy] of this.plan(us, x, y)) { const R = this.R;
       // running from a fight: a unit hurt or fighting a moment ago, sent away from its enemy, gets a short burst of speed
       if (R.runT && this.t - (b.runAt ?? -99) > R.runCd && (this.t - b.hurtT < 1.5 || b.foe)) { const e = this.units.find((q) => q.id === b.foe) || b.lastBy, w = next(field(gx, gy), Math.floor(b.x), Math.floor(b.y), b.team);
         if (e && w && angle(atan2(w[1] + 0.5 - b.y, w[0] + 0.5 - b.x), atan2(e.y - b.y, e.x - b.x)) > 1.75) { b.runAt = this.t; b.run = this.t + R.runT; this.ev.push({ k: 'dash', u: b }); } }
-      b.mark = null; b.gx = gx; b.gy = gy; b.go = true; b.am = am; b.ordT = this.t; b.raid = raid; }
+      b.mark = null; b.gx = gx; b.gy = gy; b.go = true; b.am = am; b.flee = flee; b.fleeT = this.t; b.ordT = this.t; b.raid = raid; }
     if (!quiet) this.ev.push({ k: 'order', team: us[0].team });
   }
   // focus fire: these units go after one enemy and shoot only it, until it dies or is lost in the dark
   focus(us, e) {
     us = us.filter((u) => u.hp > 0 && u.team !== e.team); if (!us.length || this.over || e.hp <= 0 || !e.seen[us[0].team]) return;
-    for (const u of us) { u.mark = e.id; u.go = false; u.raid = false; u.ordT = this.t; } this.ev.push({ k: 'order', team: us[0].team, focus: e });
+    for (const u of us) { u.mark = e.id; u.go = u.flee = false; u.raid = false; u.ordT = this.t; } this.ev.push({ k: 'order', team: us[0].team, focus: e });
   }
-  focusBase(us) { us = us.filter((u) => u.hp > 0); if (!us.length || this.over) return; for (const u of us) { u.mark = -1; u.go = false; u.raid = true; u.ordT = this.t; } this.ev.push({ k: 'order', team: us[0].team }); }
+  focusBase(us) { us = us.filter((u) => u.hp > 0); if (!us.length || this.over) return; for (const u of us) { u.mark = -1; u.go = u.flee = false; u.raid = true; u.ordT = this.t; } this.ev.push({ k: 'order', team: us[0].team }); }
   eyes(t) { const hi = (x, y) => tile(Math.floor(x), Math.floor(y)) === 'h', e = this.alive(t).map((u) => [u.x, u.y, this.R.sight, hi(u.x, u.y)]); e.push([this.base[t].x, this.base[t].y, this.R.baseSight, false]); for (const w of this.towers) if (w.own === t) e.push([w.x, w.y, this.R.towerSight, hi(w.x, w.y)]); return e; }
   lit(t, x, y) { const k = tile(Math.floor(x), Math.floor(y)); return this.E[t].some((e) => { const d = hyp(e[0] - x, e[1] - y); return d < e[2] && (d < NEAR || (k !== 'g' && (k !== 'h' || e[3]))); }); }
   see() {
@@ -201,6 +214,8 @@ export class Game {
         const n = next(field(Math.floor(tg.x), Math.floor(tg.y)), Math.floor(u.x), Math.floor(u.y), u.team), [x, y] = n ? this.wp(u, n) : [tg.x, tg.y], d = hyp(x - u.x, y - u.y) || 1, a = atan2(y - u.y, x - u.x), da = ((a - u.face + Math.PI) % 6.28318 + 6.28318) % 6.28318 - Math.PI;
         u.face += Math.max(-5 * dt, Math.min(5 * dt, da)); u.foe = null; u.atB = false; u.moving = true; u.hx = (x - u.x) / d; u.hy = (y - u.y) / d; this.move(u, ((x - u.x) / d) * R.speed * dt, ((y - u.y) / d) * R.speed * dt); continue;
       }
+      if (u.flee) { // a retreat lasts until it arrives, or until nobody has been close for a moment. Then it is an ordinary attack-move again
+        if (!u.go) u.flee = false; else if (L.some((e) => e.team !== u.team && e.hp > 0 && e.seen[u.team] && hyp(e.x - u.x, e.y - u.y) < THREAT + 0.2)) u.fleeT = this.t; else if (this.t - u.fleeT > 1.2) { u.flee = false; u.am = true; } }
       // standing still: step up to an enemy you can see nearby, then walk back to your post
       let prey = null; if (!u.go || u.am) { let pd = R.chase; for (const e of L) if (e.team !== u.team && e.hp > 0 && e.seen[u.team]) { const d = hyp(e.x - u.x, e.y - u.y); if (d < pd && (u.go || hyp(e.x - u.gx - 0.5, e.y - u.gy - 0.5) < R.chase + 0.8)) { pd = d; prey = e; } } if (!u.go && !prey && hyp(u.gx + 0.5 - u.x, u.gy + 0.5 - u.y) > 0.6) { u.go = true; u.am = true; } }
       const way = u.go ? next(field(u.gx, u.gy), Math.floor(u.x), Math.floor(u.y), u.team) : null, [tx, ty] = way ? this.wp(u, way) : [u.gx + 0.5, u.gy + 0.5], dir = atan2(ty - u.y, tx - u.x);
