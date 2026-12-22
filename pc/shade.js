@@ -1,0 +1,41 @@
+// The comic-book look: flat bold colours, light in two hard steps, and a black line round everything. No textures at all.
+import * as T from './three.js';
+import { N } from './data.js';
+export const INK = '#140d1c';
+export const U = { time: { value: 0 }, fow: { value: null }, px: { value: new T.Vector2(1e-3, 1e-3) }, ink: { value: 2.6 }, sun: { value: new T.Vector3(-0.5, 0.75, 0.42).normalize() } };
+const ramp = (() => { const t = new T.DataTexture(new Uint8Array([70, 70, 175, 255, 255, 255, 255, 255]), 8, 1, T.RedFormat); t.minFilter = t.magFilter = T.NearestFilter; t.needsUpdate = true; return t; })();
+const NOISE = `float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+vec3 h33(vec3 p){p=vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6)));return fract(sin(p)*43758.5453);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float crack(vec3 p){vec3 i=floor(p),f=fract(p);float a=9.,b=9.;for(int x=-1;x<2;x++)for(int y=-1;y<2;y++)for(int z=-1;z<2;z++){vec3 g=vec3(x,y,z);vec3 r=g+h33(i+g)-f;float d=dot(r,r);if(d<a){b=a;a=d;}else if(d<b)b=d;}return sqrt(b)-sqrt(a);}`;
+export const FOW = `vec2 fu=vW.xz/${N.toFixed(1)};vec4 fw=texture2D(uFow,fu);float inr=step(0.,fu.x)*step(0.,fu.y)*step(fu.x,1.)*step(fu.y,1.);float fv=smoothstep(.35,.65,fw.r)*inr,fk=fw.g*inr;outgoingLight=mix(outgoingLight*vec3(.34,.38,.58),outgoingLight,fv);outgoingLight*=mix(.25,1.,fk);`;
+// body: pieces of shader. color sets diffuseColor.rgb and gE (light it gives off); vert moves transformed; last touches the final colour
+export function mat(o = {}, b = {}) {
+  const inst = o.fx !== false, m = new T.MeshToonMaterial({ gradientMap: ramp, ...o.std }), un = { uTime: U.time, uFow: U.fow, uSun: U.sun, ...b.un }; m.customProgramCacheKey = () => JSON.stringify([o.key, inst]);
+  m.onBeforeCompile = (s) => { Object.assign(s.uniforms, un);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vW,vO,vON;varying vec4 vFx;varying vec3 vIC;${inst ? 'attribute vec4 aFx;' : ''}uniform float uTime;${b.vhead || ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nmat4 iM=modelMatrix;\n#ifdef USE_INSTANCING\niM=modelMatrix*instanceMatrix;\n#endif\nvIC=vec3(1.);\n#ifdef USE_INSTANCING_COLOR\nvIC=instanceColor;\n#endif\nvFx=${inst ? 'aFx' : 'vec4(0.,1.,0.,0.)'};${b.vert || ''}\nvO=transformed*length(iM[0].xyz);vON=normalize(mat3(iM)*normal);vW=(iM*vec4(transformed,1.)).xyz;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW,vO,vON;varying vec4 vFx;varying vec3 vIC;uniform float uTime;uniform vec3 uSun;uniform sampler2D uFow;${NOISE}${b.head || ''}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\nvec3 wn=normalize(vON);vec3 gE=vec3(0.);${b.color || ''}if(vFx.y<.999){float cut=vO.y-vFx.y*vFx.z;if(cut>0.)discard;if(cut>-.14)gE+=vec3(1.);}`).replace('#include <color_fragment>', '')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=gE+vec3(vFx.x);').replace('#include <opaque_fragment>', `${b.last || ''}\n${o.shine ? `{vec3 V=normalize(cameraPosition-vW);float sp=step(${o.shine.toFixed(2)},dot(normalize(V+uSun),wn));outgoingLight=mix(outgoingLight,vec3(1.),sp*.85);}` : ''}{vec3 V=normalize(cameraPosition-vW);float rm=step(.70,1.-max(dot(V,wn),0.))*step(0.,wn.y);outgoingLight+=diffuseColor.rgb*rm*${(o.rim ?? 0.35).toFixed(2)};}${FOW}\n#include <opaque_fragment>`); };
+  return m;
+}
+// the line: the same shape again, a few pixels bigger, inside out and black
+export const outline = (() => { let m; return () => m || (m = new T.ShaderMaterial({ side: T.BackSide, uniforms: { uPx: U.px, uInk: U.ink, uTime: U.time }, vertexShader: `attribute vec3 aN;attribute vec4 aFx;uniform vec2 uPx;uniform float uInk;varying float vY;varying vec2 vC;void main(){mat4 m=modelMatrix;\n#ifdef USE_INSTANCING\nm=modelMatrix*instanceMatrix;\n#endif\nvec4 v=viewMatrix*m*vec4(position,1.);vec3 n=normalize(mat3(viewMatrix)*mat3(m)*aN);vec4 p=projectionMatrix*v;p.xy+=n.xy*uPx*uInk*2.*p.w;p.z+=.0004*p.w;vY=position.y*length(m[0].xyz);vC=aFx.yz;gl_Position=p;}`, fragmentShader: `varying float vY;varying vec2 vC;void main(){if(vC.x<.999&&vY>vC.x*vC.y)discard;gl_FragColor=vec4(.0065,.0035,.011,1.);}` })); })();
+export function smooth(g) { // one shared normal per corner, so the line has no gaps
+  const P = g.attributes.position, Q = g.attributes.normal, k = new Map(), out = new Float32Array(P.count * 3), id = (i) => `${Math.round(P.getX(i) * 500)},${Math.round(P.getY(i) * 500)},${Math.round(P.getZ(i) * 500)}`; for (let i = 0; i < P.count; i++) { const h = id(i), e = k.get(h) || [0, 0, 0]; e[0] += Q.getX(i); e[1] += Q.getY(i); e[2] += Q.getZ(i); k.set(h, e); } for (let i = 0; i < P.count; i++) { const e = k.get(id(i)), l = Math.hypot(...e) || 1; out[i * 3] = e[0] / l; out[i * 3 + 1] = e[1] / l; out[i * 3 + 2] = e[2] / l; } g.setAttribute('aN', new T.BufferAttribute(out, 3)); return g; }
+const hex = (h) => { const c = new T.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; };
+export function makeMaterials() {
+  const flat = (key, c, o = {}, body = {}) => mat({ key, ...o }, { ...body, color: `diffuseColor.rgb=${hex(c)};${body.color || ''}` });
+  return {
+    rock: flat('rock', '#8d86a3'), lava: flat('lava', '#ff4a22', {}, { color: `diffuseColor.rgb=mix(diffuseColor.rgb,${hex('#a81e33')},step(wn.y,-.08));diffuseColor.rgb=mix(diffuseColor.rgb,${hex('#ff8a1f')},step(.72,wn.y));` }),
+    mossy: flat('mossy', '#8d86a3', {}, { color: `float ms=step(.52,wn.y+(vn(vO*1.6)-.5)*.35);diffuseColor.rgb=mix(diffuseColor.rgb,${hex('#6fc23c')},ms);` }), bark: flat('bark', '#8a4f2a'), stone: flat('stone', '#f0e2c4'), cobble: flat('cobble', '#c2ab8c'), iron: flat('iron', '#3b3550'),
+    leaf: flat('leaf', '#5bd12f', {}, { color: `diffuseColor.rgb=mix(diffuseColor.rgb,${hex('#2f9e36')},step(wn.y,-.05));` }), canopy: mat({ key: 'canopy' }, { color: `diffuseColor.rgb=mix(vIC,vIC*vec3(.62,.58,.72),step(wn.y,-.02));` }),
+    water: flat('water', '#1f9dff', { shine: 0.965 }, { vert: 'transformed+=normal*(sin(position.y*5.-uTime*4.+iM[3].x)*.03);', color: `float b=sin(vO.y*7.-uTime*3.+vn(vO*1.8)*4.);diffuseColor.rgb=mix(diffuseColor.rgb,${hex('#9fe6ff')},step(.72,b));diffuseColor.rgb=mix(diffuseColor.rgb,${hex('#0d5fd0')},step(wn.y,-.1));gE=diffuseColor.rgb*.18;` }),
+    team: mat({ key: 'team', shine: 0.985 }, { color: 'diffuseColor.rgb=vIC*mix(1.,.80,step(.3,wn.x));gE=vIC*.12;' }), rune: mat({ key: 'rune', rim: 0 }, { color: 'diffuseColor.rgb=vec3(0.);gE=mix(vIC,vec3(1.),.45);' }), gem: mat({ key: 'gem', shine: 0.93, std: { flatShading: true } }, { color: 'diffuseColor.rgb=vIC;gE=vIC*.35;' }),
+    ess: flat('ess', '#e14dff', { shine: 0.93, std: { flatShading: true } }, { color: 'gE=diffuseColor.rgb*.35;' }), ore: flat('ore', '#19d3ff', { shine: 0.94, std: { flatShading: true } }, { color: `diffuseColor.rgb=mix(diffuseColor.rgb,${hex('#0a86e0')},step(vO.y,.35));gE=diffuseColor.rgb*.32;` }),
+    essence: mat({ key: 'essence', rim: 0 }, { color: `float a=atan(vO.z,vO.x),d=length(vO.xz);float w=step(.25,sin(a*3.+d*7.-uTime*1.6));diffuseColor.rgb=vec3(0.);gE=mix(${hex('#8a1fd6')},${hex('#e268ff')},w);` }),
+    fire: mat({ key: 'fire', rim: 0 }, { vert: 'transformed.xz+=vec2(sin(uTime*9.+position.y*6.),cos(uTime*8.+position.y*7.))*.08*position.y;', color: `diffuseColor.rgb=vec3(0.);gE=mix(${hex('#ffe04a')},${hex('#ff6a00')},step(.18,vO.y));` }),
+    swirl: mat({ key: 'swirl', rim: 0, std: { side: T.DoubleSide } }, { color: `vec2 q=vec2(vO.x,vO.y-1.7);float a=atan(q.y,q.x),d=length(q);float w=step(.1,sin(a*3.+d*6.-uTime*2.4));diffuseColor.rgb=vec3(0.);gE=mix(vIC*.45,mix(vIC,vec3(1.),.35),w);` }),
+    eyeb: mat({ key: 'eyeb', shine: 0.97 }, { color: `vec3 e=normalize(vO);float z=e.z;diffuseColor.rgb=vec3(.95);gE=vec3(.2);if(z>.62){diffuseColor.rgb=vIC;gE=vIC*.4;}if(z>.88){diffuseColor.rgb=vec3(.01);gE=vec3(0.);}` }),
+  };
+}

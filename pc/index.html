@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Blindside Guardians</title>
+<meta name="description" content="A real-time strategy game for mouse and keyboard. Gather crystal, raise shrines, and lead guardians of fire, leaf and water.">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"></head>
+<body><canvas id="view"></canvas><canvas id="over"></canvas>
+<div id="hud" class="hide">
+ <div id="top"><button id="btnMenu" title="Menu (F10)">Menu</button><span id="clock">0:00</span></div>
+ <div id="res"><span class="r ore" title="Crystal"><i></i><b id="rOre">0</b></span><span class="r flux" title="Essence"><i></i><b id="rFlux">0</b></span><span class="r sup" title="Supply"><i></i><b id="rSup">0/0</b></span></div>
+ <div id="coach" class="hide"></div><div id="msg" role="status"></div><div id="hint"></div>
+ <div id="groups"></div><button id="idle" class="hide" title="Idle Tenders (F1)"></button><button id="armyBtn" class="hide" title="Whole army (F2)"></button>
+ <div id="bar"><div id="mini"><canvas id="map" width="224" height="224"></canvas></div><div id="info"></div><div id="card"></div></div><div id="tip" class="hide"></div>
+</div>
+<div id="load"><h1>Blindside<br>Guardians</h1><div class="bar"><i></i></div><p>Waking the stones…</p></div><div id="menu" class="hide"></div><div id="dlg" class="hide"></div>
+<script type="module" src="main.js"></script></body></html>
