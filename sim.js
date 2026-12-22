@@ -9,7 +9,7 @@ export const TYPES = ['blade', 'cannon', 'shield']; // red beats green, green be
 export const BEATS = { blade: 'cannon', cannon: 'shield', shield: 'blade' }, LOSES = { cannon: 'blade', shield: 'cannon', blade: 'shield' };
 export const R = {
   start: 3, cap: 6, build: 9, hp: 100, dmg: 18, rate: 0.8, range: 1.55, sight: 2.7, chase: 2.6, speed: 0.95, back: 2, arc: 1.6, good: 2, bad: 0.5,
-  hearts: 3, heart: 40, gun: 0, gunRange: 2.3, baseSight: 3.4, heal: 15, healR: 3.4, healWait: 2, refill: 2, work: 0.25, workCost: 14, watch: 0.25, calm: 3, towerSight: 3.3, take: 1.6, late: 150, every: 30, stop: 270,
+  hearts: 3, heart: 40, gun: 0, gunRange: 2.3, baseSight: 3.4, heal: 15, healR: 3.4, healWait: 2, refill: 2, raze: 2, techCost: 1.5, hot: 0.2, hots: 4, work: 0.25, workCost: 16.5, watch: 0.25, calm: 3, towerSight: 3.3, take: 1.6, late: 150, every: 30, stop: 270,
   takeR: 0.9, gunR: 2.6, gunDmg: 16, threat: 3.2, mine: 0.35, door: 14, bog: 0.55, spring: 12, up: 1.35, down: 0.6, climb: 0.5, // reach of eyes, mines and gun towers; terrain
   form: 1.6, runBoost: 1.15, runT: 1, runCd: 5, drain: 1, // group shape kept up to this radius; a short burst of speed when running from a fight; late on, towers wear the other base down (hp a second)
 };
@@ -64,7 +64,8 @@ export class Game {
     this.map = MAPS[map] ? map : 0; useMap(this.map); this.mode = mode === true ? 1 : +mode || 0;
     this.R = { ...R, ...MAPS[this.map].rules, ...rules }; if (this.mode === 2) { this.R.cap = Math.round(this.R.cap * 1.5); this.R.start = Math.max(2, Math.round(this.R.start * 0.5)); } /* a small start, so the first choices matter */ this.types = this.mode === 1; this.s = seed >>> 0 || 1; this.t = 0; this.units = []; this.ev = []; this.over = null; this.id = 1;
     this.mod = [0, 1].map(() => ({ range: 1, hp: 1, speed: 1, sight: 1, build: 1, cap: 0, gun: 0, ghost: false, medic: false }));
-    this.base = BASES.map((b) => ({ ...b, hp: this.R.hearts * this.R.heart, calm: 0, gt: 0, build: 0, next: 'blade', share: { blade: 2, cannon: 2, shield: 2 }, focus: 'army', workers: 0, prog: { army: 0, eco: 0, long: 0, armour: 0, swift: 0 }, tech: [], cards: [], known: [], saw: null }));
+    this.base = BASES.map((b) => ({ ...b, hp: this.R.hearts * this.R.heart, calm: 0, gt: 0, build: 0, next: 'blade', last: null, run: 0, focus: 'army', workers: 0, prog: { army: 0, eco: 0, long: 0, armour: 0, swift: 0 }, tech: [], cards: [], known: [], saw: null }));
+    if (this.types) this.base[0].next = this.base[1].next = TYPES[Math.floor(this.rnd() * 3)]; // both start on the same colour, picked by chance
     this.towers = TOWERS.map((t) => ({ ...t, own: -1, p: 0, by: -1, cd: 0 })); this.deck = null;
     if (this.mode === 3) { const k = Object.keys(CARDS); this.deck = []; while (k.length) this.deck.push(k.splice(Math.floor(this.rnd() * k.length), 1)[0]); this.deal = null; }
     this.mem = [[], []]; // what each side last saw
@@ -74,13 +75,15 @@ export class Game {
   sync() { if (CUR !== this.map) useMap(this.map); if (MAPS[this.map].doors) gates(Math.floor(this.t / this.R.door) % 2); } // the walls are shared by every match in this page: make them this match's
   cap(t) { return this.R.cap + this.mod[t].cap; }
   mines(t) { return this.towers.filter((w) => w.k === 'mine' && w.own === t).length; }
-  rate(t) { return (1 + this.R.mine * this.mines(t)) * this.mod[t].build * (this.mode === 2 ? 1 + this.R.work * this.base[t].workers : 1); } // how fast a base works
+  rate(t) { return (1 + this.R.mine * this.mines(t)) * this.mod[t].build * (this.mode === 2 ? 1 + this.R.work * this.base[t].workers : 1) * (this.types ? 1 + this.R.hot * this.heat(t) : 1); } // how fast a base works
   high(u) { return LV[Math.floor(u.y) * W + Math.floor(u.x)] === 1; }
   reach(u, e) { return this.R.range * this.mod[u.team].range * (this.high(u) && !this.high(e) ? this.R.up : 1); } // from high ground you shoot further
   pace(u) { return this.R.speed * this.mod[u.team].speed * ({ w: this.R.bog, r: this.R.climb }[MAP[Math.floor(u.y)][Math.floor(u.x)]] || 1); }
-  // what a base makes next: in the big battles it keeps the army at the mix you set
-  nextType(t) { const b = this.base[t]; if (!this.types) return null; if (this.R.cap <= 6) return b.next; const L = this.alive(t), n = L.length + 1; let best = null, bd = -1e9; for (const k of TYPES) { const d = (b.share[k] / 6) * n - L.filter((u) => u.type === k).length; if (d > bd + 1e-9) { bd = d; best = k; } } return best; }
-  make(t, k) { const b = this.base[t]; if (this.R.cap <= 6) { b.next = k; return; } if (b.share[k] >= 6) return; let m = null; for (const q of TYPES) if (q !== k && b.share[q] > 0 && (!m || b.share[q] > b.share[m])) m = q; b.share[m]--; b.share[k]++; b.next = k; }
+  // Counters: a base makes one colour until you change it, and gets faster the longer it stays on it. So picking a side pays, and so does seeing
+  // what they picked. A change of colour starts again from the bottom
+  heat(t) { const b = this.base[t]; return b.next === b.last ? Math.min(this.R.hots, Math.floor(b.run / Math.max(1, this.R.cap / 6))) : 0; }
+  nextType(t) { return this.types ? this.base[t].next : null; }
+  make(t, k) { if (TYPES.includes(k)) this.base[t].next = k; }
   focus2(t, f) { const b = this.base[t]; if (this.mode !== 2 || !(f in b.prog) || b.tech.includes(f) || (f === 'eco' && b.workers >= 4)) return false; b.focus = f; return true; }
   card(t, i) { const d = this.deal; if (!d || !d.cards[i] || d.pick[t] !== null) return false; d.pick[t] = i; this.ev.push({ k: 'chose', team: t }); return true; }
   learn(t, c) { const o = this.base[1 - t]; if (o.known.includes(c)) return; o.known.push(c); this.ev.push({ k: 'learn', team: t, what: c }); } // side t finds out what the other side has
@@ -169,9 +172,9 @@ export class Game {
   hurtBase(t, d, src) {
     const b = this.base[t]; if (b.calm > 0 || this.over) return; const was = this.hearts(t); b.hp = Math.max(b.hp - d, (was - 1) * this.R.heart); b.hurtT = this.t; if (src) this.ev.push({ k: 'bhit', team: t, src }); if (b.hp > (was - 1) * this.R.heart + 1e-6) return;
     if (b.hp <= 0) { this.over = { w: 1 - t }; this.ev.push({ k: 'over', w: 1 - t }); return; }
-    b.calm = this.R.calm; this.ev.push({ k: 'heart', team: t }); // a lost heart throws the attackers back and brings help
+    const help = Math.max(0, Math.min(this.R.refill, this.cap(t) - this.alive(t).length)); b.calm = this.R.calm; this.ev.push({ k: 'heart', team: t, n: help }); // a lost heart throws the attackers back and brings help
     for (const u of this.units) if (u.hp > 0 && u.team !== t) { const dx = u.x - b.x, dy = u.y - b.y, l = hyp(dx, dy) || 1; if (l < this.R.healR) { u.kx = (dx / l) * 5; u.ky = (dy / l) * 5; u.stun = 1; } }
-    if (this.mode === 2 && b.workers > 0) b.workers--; for (let i = Math.min(this.mode === 2 ? 0 : this.R.refill, this.cap(t) - this.alive(t).length); i > 0; i--) this.spawn(t, this.nextType(t)); // never over the unit cap
+    if (this.mode === 2) b.workers = Math.max(0, b.workers - this.R.raze); for (let i = 0; i < help; i++) this.spawn(t, this.nextType(t)); // in every mode, but never over the unit cap
   }
   step(dt) {
     if (this.over) return; const R = this.R; this.t += dt; this.sync(); if (MAPS[this.map].doors && OPEN !== this.gate) { if (this.gate !== undefined) this.ev.push({ k: 'gate' }); this.gate = OPEN; }
@@ -181,8 +184,8 @@ export class Game {
     }
     for (const t of [0, 1]) { // each base builds by itself, at the same speed, up to the cap
       const b = this.base[t]; b.calm = Math.max(0, b.calm - dt); if (this.mode === 2 && b.focus !== 'army') { // openings: the base works on one thing at a time, and keeps what it has done if you switch
-        const eco = b.focus === 'eco'; const raided = this.units.some((u) => u.hp > 0 && u.team !== t && hyp(u.x - b.x, u.y - b.y) < R.healR); b.prog[b.focus] += (dt * (raided ? 0.3 : 1) * this.rate(t)) / (eco ? R.workCost : TECH[b.focus].cost); if (b.prog[b.focus] >= 1) { b.prog[b.focus] = 0; if (eco) { b.workers++; this.ev.push({ k: 'worker', team: t }); if (b.workers >= 4) b.focus = 'army'; } else { b.tech.push(b.focus); this.gain(t, b.focus); b.focus = 'army'; } }
-      } else if (this.alive(t).length < this.cap(t) && this.t < R.stop) { b.build += (dt / R.build) * this.rate(t); if (b.build >= 1) { b.build -= 1; this.spawn(t, this.nextType(t)); } }
+        const eco = b.focus === 'eco'; const raided = this.units.some((u) => u.hp > 0 && u.team !== t && hyp(u.x - b.x, u.y - b.y) < R.healR); b.prog[b.focus] += (dt * (raided ? 0.3 : 1) * this.rate(t)) / (eco ? R.workCost : (TECH[b.focus].cost * R.techCost)); if (b.prog[b.focus] >= 1) { b.prog[b.focus] = 0; if (eco) { b.workers++; this.ev.push({ k: 'worker', team: t }); if (b.workers >= 4) b.focus = 'army'; } else { b.tech.push(b.focus); this.gain(t, b.focus); b.focus = 'army'; } }
+      } else if (this.alive(t).length < this.cap(t) && this.t < R.stop) { b.build += (dt / R.build) * this.rate(t); if (b.build >= 1) { b.build -= 1; const k = this.nextType(t); b.run = k === b.last ? b.run + 1 : 1; b.last = k; this.spawn(t, k); } }
       b.gt -= dt; let e = null; for (const u of this.units) if (u.hp > 0 && u.team !== t) { const d = hyp(u.x - b.x, u.y - b.y); if ((this.mod[t].gun || this.mode === 2) && d < R.gunR + 0.4 && (!e || d < hyp(e.x - b.x, e.y - b.y))) e = u; } if (e && b.gt <= 0) { b.gt = R.rate; b.shotT = this.t; this.ev.push({ k: 'gun', team: t, u: e }); this.hurt(e, (this.mode === 2 ? R.watch : 1.8) * R.gunDmg * Math.max(1, R.cap / 12), { x: b.x, y: b.y, team: t, gun: true }, 1, false); }
       for (const u of this.units) if (u.hp > 0 && u.team === t && hyp(u.x - b.x, u.y - b.y) < R.healR && this.t - u.hurtT > R.healWait) { if (u.hp < u.max) u.healT = this.t; u.hp = Math.min(u.max, u.hp + R.heal * dt); } // near home and out of the fight: mend
       for (const u of this.units) if (u.hp > 0 && u.team === t && u.hp < u.max && this.t - u.hurtT > 1.5) { const s = MAP[Math.floor(u.y)][Math.floor(u.x)] === 's' ? R.spring : this.mod[t].medic ? 9 : 0; if (s) { u.healT = this.t; u.hp = Math.min(u.max, u.hp + s * dt); } } // in a spring, or with medics

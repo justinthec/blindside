@@ -1,0 +1,5 @@
+// Does choosing where to send units pay? An army split over the map against the same army kept in one group.   node mapsplit.mjs games map
+import { Game, MAPS } from './sim.js'; import { Bot } from './bot.js';
+const N = +process.argv[2], i = +process.argv[3], S = { two: true, route: 0 }, ONE = { mid: { two: false, route: 1 }, side: { two: false, route: 'side' }, wait: { mass: 6, timing: true, guard: 3, route: 1, two: false } }, out = [];
+for (const [k, o] of Object.entries(ONE)) { let w = 0; for (let n = 0; n < N; n++) { const g = new Game(0, 5000 + n * 7919, {}, i), a = n % 2, b = [new Bot(g, a, 1, S), new Bot(g, 1 - a, 1, o)], z = (n >> 1) % 2; while (!g.over && g.t < 400) { b[z].step(1 / 30); b[1 - z].step(1 / 30); g.step(1 / 30); g.ev.length = 0; } if (g.over && g.over.w === a) w++; } out.push(`${k} ${Math.round((100 * w) / N)}%`); }
+console.log(MAPS[i].name.padEnd(14), 'split army beats one group:', out.join('  '), ' worst', Math.min(...out.map((s) => +s.match(/(\d+)%/)[1])) + '%');

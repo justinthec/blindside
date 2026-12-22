@@ -1,5 +1,5 @@
 // The computer player. It only uses what its own side can see or remembers seeing: g.units with seen[team], g.mem[team], and base.saw.
-import { W, H, TYPES, LOSES, BR, pathLen, mult } from './sim.js';
+import { W, H, TYPES, LOSES, BEATS, BR, pathLen, mult } from './sim.js';
 const hyp = Math.hypot, clampT = (v, m) => Math.max(0, Math.min(m - 1, Math.floor(v)));
 export class Bot {
   constructor(g, team, skill = 1, o = {}) {
@@ -8,7 +8,7 @@ export class Bot {
     this.t = this.o.every * g.rnd(); this.job = new Map(); this.saw = []; this.phase = 'gather'; this.pT = 0; this.skill = skill; const top = skill && g.towers.find((w) => hyp(w.x - W / 2, w.y - H / 2) < 0.1 && g.high(w)); this.top = top || null; this.pick(); // top: a hill in the middle, worth sitting on
     this.plan = this.o.plan || ['rush', 'boom', 'tech', 'boom'][Math.floor(g.rnd() * (skill ? 4 : 3))]; this.wants = ['long', 'armour', 'swift'][Math.floor(g.rnd() * 3)];
   }
-  pick() { const g = this.g; this.route = Math.floor(g.rnd() * 3); if (this.top) this.route = 1; this.two = !this.top && this.o.split && g.rnd() < (this.N > 2 ? 0.75 : 0.5); this.mass = Math.round((this.o.mass + (g.rnd() < 0.5 ? 1 : 0)) * this.N * (g.mode === 2 ? { rush: 0.8, boom: 0.95, tech: 0.8 }[this.plan] ?? 0.8 : 1)); }
+  pick() { const g = this.g; this.route = Math.floor(g.rnd() * 3); if (this.top) this.route = 1; this.two = !this.top && this.o.split && g.rnd() < (this.N > 2 ? 0.75 : 0.5); if (this.o.route !== undefined) this.route = this.o.route === 'side' ? (g.rnd() < 0.5 ? 0 : 2) : this.o.route; if (this.o.two !== undefined) this.two = this.o.two; this.mass = Math.round((this.o.mass + (g.rnd() < 0.5 ? 1 : 0)) * this.N * (g.mode === 2 ? { rush: 0.8, boom: 0.95, tech: 0.8 }[this.plan] ?? 0.8 : 1)); }
   y(v) { return this.team ? v : H - v; } // distance from my own back edge -> map y
   go(us, x, y, key, am = true) { us = us.filter((u) => u.hp > 0 && this.job.get(u.id) !== key); if (!us.length) return; this.g.order(us, x, y, false, am); for (const u of us) this.job.set(u.id, key); }
   via(r) { return { x: [0.09, 0.5, 0.91][r] * W, y: H / 2 + (this.team ? -0.5 : 0.5) }; } // just short of the middle, the same for both sides
@@ -44,13 +44,14 @@ export class Bot {
       const spread = Math.max(...G.map((u) => hyp(u.x - c.x, u.y - c.y))); if (spread > 2.2 * K * Math.max(1, Math.sqrt(G.length) / 3) && this.pT < 16 * K && hyp(c.x - E.x, c.y - E.y) > 5 * K) return; this.go(G.filter((u) => !u.atB), E.x, E.y, 'base' + Math.floor(this.pT / 6));
     });
   }
-  danger(foes, mem) { if (!this.o.retreat || this.top) return; const n = [0, 0, 0]; for (const e of [...foes, ...mem]) n[e.x < W / 3 ? 0 : e.x > (W * 2) / 3 ? 2 : 1]++; const m = Math.min(...n), c = [0, 1, 2].filter((i) => n[i] === m); if (n[this.route] > m) this.route = c[Math.floor(this.g.rnd() * c.length)]; } // go where nothing was seen
+  danger(foes, mem) { if (!this.o.retreat || this.top || this.o.route !== undefined) return; const n = [0, 0, 0]; for (const e of [...foes, ...mem]) n[e.x < W / 3 ? 0 : e.x > (W * 2) / 3 ? 2 : 1]++; const m = Math.min(...n), c = [0, 1, 2].filter((i) => n[i] === m); if (n[this.route] > m) this.route = c[Math.floor(this.g.rnd() * c.length)]; } // go where nothing was seen
   build(foes, me, B) {
     const g = this.g; for (const e of foes) { const i = this.saw.findIndex((s) => s.id === e.id); if (i >= 0) this.saw.splice(i, 1); this.saw.push({ id: e.id, type: e.type, t: g.t }); } this.saw = this.saw.filter((s) => g.t - s.t < 30);
-    if (this.N > 1) { // big battles: move the mix towards what beats what was seen
-      if (this.saw.length < 3 || g.rnd() > this.o.counter * 0.5) return; const n = { blade: 1, cannon: 1, shield: 1 }; for (const e of this.saw) n[LOSES[e.type]]++; const all = n.blade + n.cannon + n.shield, k = TYPES.reduce((a, b) => (n[b] / all - B.share[b] / 6 > n[a] / all - B.share[a] / 6 ? b : a)); if (n[k] / all - B.share[k] / 6 > 0.12 && B.share[k] < 4) g.make(this.team, k); return; }
-    if (B.build < 0.75 && this.bt !== undefined) return; const key = g.id; if (this.bt === key) return; this.bt = key; const s = { blade: 0.3, cannon: 0.3, shield: 0.3 }; for (const e of this.saw) s[LOSES[e.type]]++; for (const u of me) s[u.type] -= 0.6;
-    B.next = g.rnd() < this.o.counter ? TYPES.reduce((a, b) => (s[b] + g.rnd() * 0.2 > s[a] ? b : a)) : TYPES[Math.floor(g.rnd() * 3)];
+    if (this.o.mix) { const n = (k) => me.filter((u) => u.type === k).length; g.make(this.team, this.o.mix === 'even' ? TYPES.reduce((a, b) => (n(b) < n(a) ? b : a)) : this.o.mix); return; } // for tests
+    if (this.lean === undefined) { this.lean = this.o.lean || TYPES[Math.floor(g.rnd() * 3)]; g.make(this.team, this.lean); } // pick a colour and stay with it...
+    const key = Math.floor((g.id + g.t / 4) / Math.max(1, this.N)); if (this.bt === key) return; this.bt = key; if (this.saw.length < 2 * Math.max(1, this.N * 0.7)) return;
+    const n = { blade: 0, cannon: 0, shield: 0 }; for (const e of this.saw) n[e.type] += 1 - (g.t - e.t) / 40; const all = n.blade + n.cannon + n.shield, v = (k) => (n[BEATS[k]] - n[LOSES[k]]) / all + (k === B.next ? 0.2 + 0.06 * g.heat(this.team) : 0); // ...until what they send makes another one clearly better
+    const best = TYPES.reduce((a, b) => (v(b) > v(a) ? b : a)); if (best !== B.next && g.rnd() < this.o.counter) g.make(this.team, best);
   }
   // openings: rush makes only units, boom makes workers first, tech gets an upgrade first. Everybody makes units when attacked
   open(me, near, B) {

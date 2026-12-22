@@ -1,9 +1,9 @@
 // "Friend" on the menu: shows who else has the page open, sends and accepts invites, and starts both sides together.
 import { lobby, others, self, rid, Net, unfinished, conn, down } from './net.js';
 import { MAPS, mapOf } from './sim.js';
-const $ = (id) => document.getElementById(id), NAMES = ['One unit', 'Counters', 'Openings', 'Secrets'], MODE = (m) => Number.isInteger(m) && m >= 0 && m < 4, GID = /^[a-z0-9]{10}$/;
+const $ = (id) => document.getElementById(id), NAMES = ['One unit', 'Counters', 'Openings', 'Secrets'], MODE = (m) => Number.isInteger(m) && m >= 0 && m < 4, GID = /^b[a-z0-9]{10}$/; // the first letter goes up when the rules or maps change, so an old copy of the page never starts a match with a new one
 // a match id whose map is the one chosen (the map is worked out from the id on both devices)
-const gidFor = (k) => { for (let i = 0; i < 400; i++) { const g = rid(); if (k < 0 || mapOf(g) === k) return g; } return rid(); };
+const gidFor = (k) => { for (let i = 0; i < 400; i++) { const g = 'b' + rid(); if (k < 0 || mapOf(g) === k) return g; } return 'b' + rid(); };
 const invite = (p) => { const w = p.presence.want; return w && typeof w === 'object' && MODE(w.m) && typeof w.gid === 'string' && GID.test(w.gid) ? w : null; };
 export function initLobby({ start, friend, map }) { // map() = the chosen map, or -1 for any // start(net) begins a linked match; friend() says whether Friend is chosen
   let room = null, t0 = performance.now(), want = null, ask = null, note = '', started = false, busy = false;
