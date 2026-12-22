@@ -27,7 +27,7 @@ async function wire() { if (NET) return NET.draw(); if (wiring) return; wiring =
 /* ---------- a match ---------- */
 function begin(n = null) {
   net = n; me = n ? n.me : 0; demo = null; sim = new Sim(n ? n.seed : (Math.random() * 1e9) | 0); ais = n ? [] : [new Ai(sim, 1, level, (Math.random() * 1e9) | 0)]; link = n ? new Link(sim, me, (m) => n.send(m)) : null; if (n) n.open(); on = true; paused = again = false; acc = last = 0; speed = 1;
-  view.st.clear(); view.hot.L.length = view.dim.L.length = 0; view.fv.fill(0); view.fk.fill(0); view.vt = -1; const b = sim.map.bases.find((q) => q.main === me); view.look(b.x, b.y + 2, true); view.goal.d = 27; $('menu').classList.add('hide'); $('dlg').classList.add('hide'); $('hud').classList.remove('hide'); ui?.stop();
+  view.st.clear(); view.puff.L.length = view.light.L.length = 0; view.fv.fill(0); view.fk.fill(0); view.vt = -1; const b = sim.map.bases.find((q) => q.main === me); view.look(b.x, b.y + 2, true); view.goal.d = 27; $('menu').classList.add('hide'); $('dlg').classList.add('hide'); $('hud').classList.remove('hide'); ui?.stop();
   ui = new Ui({ s: () => sim, view, me, icons, act: (c) => (link ? link.order(c) : sim.cmd(me, c)), sound, live: () => on && !paused && !sim.over, pause, did }); const c = sim.B.find((q) => q.team === me); ui.set([c.id]); coach = store.get('taught', false) || n ? null : { i: 0, got: new Set() }; drawCoach(); audio.scene('match'); audio.play('fight'); ui.say(n ? 'Destroy every building they have' : 'Destroy every enemy building to win', 4);
 }
 const STEPS = [
