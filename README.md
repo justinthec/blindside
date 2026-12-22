@@ -5,7 +5,9 @@ A one-screen strategy game with fog of war, for phone and computer. Send your un
 Play: https://www.jchan.me/blindside/
 
 - **One unit**: every unit is the same; it's all about where you send them.
-- **Counters**: fire burns leaf, leaf drinks water, water puts out fire. Scout, then build the answer.
+- **Counters**: fire burns leaf, leaf drinks water, water puts out fire. Scout, then build the answer. On bigger maps you set the mix of colours and the base keeps the army at it.
+- **Openings**: your base does one thing at a time, and the other side can't see which: **Army** (units now), **Economy** (workers, so everything is built faster later) or an upgrade (**Long guns**, **Armour**, **Swift**). Rushing tends to beat economy, economy tends to beat upgrades, and upgrades tend to beat rushing. Get a unit in sight of their base to see what they are doing.
+- **Secrets**: three times a match both sides secretly pick one of the same three cards, such as Ghosts, Boom or Base guns. You learn what they took by meeting it.
 - **Eyes**: stand on one to take it and light up the area around it. When the clock runs out, whoever holds more eyes wears the other base down, so sitting at home loses.
 - **Fight or retreat**: every order is an attack-move: units stop to fight what they meet on the way (yellow path). The one exception is worked out for you: drag units that have an enemy close by away from it, and it is a retreat (white path, marked RETREAT before you let go). They run without stopping, and go back to fighting as usual once nobody is close.
 - **Controls**: four profiles to try, switched from the menu or the pause screen (or open the page with `?ctl=hold`, `?ctl=lasso` or `?ctl=tap`):
@@ -14,7 +16,12 @@ Play: https://www.jchan.me/blindside/
   - **Lasso**: draw a loop round units, or swipe a line across them, to pick them. Dragging a picked unit moves all your picks; any other unit moves alone.
   - **Tap**: tap units to pick them, then tap where they go. After an order, the next unit you tap starts a new pick. Hold a unit to pick only it. Any drag is a box pick.
   - In every profile: each finger has its own drag, so two thumbs can move two groups at once. Tap the ground or an enemy to send your picks, double-tap a unit for its group, two-finger tap (or the ✕ on the picked button) to drop your picks, and hold one unit while a second finger taps others to add them. Outside Sweep, picks stay picked after an order.
-- **Maps**: all on the Crossroads layout. **Crossroads** is plain; **High Ground** puts the eyes on raised ground that nobody below can see onto unless right next to it; **Portals** has two pairs of portals that take you across the map (routes use them when shorter); **Tall Grass** hides units in it from anyone not right next to them, until they shoot. In a friend match the inviter's map is used.
+- **Maps** come in four sizes, drawn as text in `maps.js`. In a friend match the inviter's map is used.
+  - 6 units: **Crossroads**; **The Hill** (one hill, four ramps); **Back Door** (portals behind each base); **Drawbridge** (gates that swap every 14 seconds); **Hot Springs** (pools that heal).
+  - 16 units: **Gold Rush** (mines that speed up building); **Overlook** (a cliff over the road); **Crossfire** (gun towers that shoot for whoever holds them).
+  - 32 units: **The Bog** (a slow swamp or the long way round); **Warp Gates** (a vault of mines only portals reach). 100 units: **Open War**.
+  - **High ground** shoots a third further, sees further, is hidden from below, takes 40% less from below, and is only reached by slow ramps; units holding it never chase down. **Portals**: drop units on one to send them through.
+  - In the 32 and 100 unit battles a drag takes the bunch round your finger, not one unit.
 - Play against the computer (Easy, Normal, Hard) or a friend: tap **Friend**, send the link, and when they open it you can invite each other to a match. No accounts.
 
 ## The lab: five other takes
@@ -42,7 +49,7 @@ Only orders travel between the two browsers, never the state of the battle. Both
 ## Files
 
 - `index.html`, `main.js`: the page, drawing and controls
-- `sim.js`: the rules; `bot.js`: the computer player; `sound.js`: sound
+- `sim.js`: the rules; `maps.js`: the maps; `bot.js`: the computer player; `sound.js`: sound
 - `link.js`: keeps two copies of a match in step; `net.js`, `lobby.js`: finding the other player
 - `test.mjs`, `nettest.mjs`: balance and two-player tests, run with `node test.mjs` and `node nettest.mjs`
 

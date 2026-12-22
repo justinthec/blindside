@@ -2,7 +2,7 @@
 import { Game } from './sim.js'; import { Bot } from './bot.js';
 const [, , ty = '0', a = '1', b = '1', n = '200', rules = '{}', opts = '{}', map = '0'] = process.argv, w = [0, 0, 0], T = []; let first = 0, firstN = 0, two = 0, twoN = 0, burn = 0, kills = 0, back = 0, hits = 0, good = 0, hearts = 0, spot = 0, lead = 0, army = [], chase = 0, chaseN = 0;
 for (let i = 0; i < +n; i++) {
-  const g = new Game(ty === '1', 1000 + (+process.env.SEED || 0) + i * 7919, JSON.parse(rules), +map), B = [new Bot(g, 0, +a, JSON.parse(opts)), new Bot(g, 1, +b)]; let f = -1, t2 = -1, ld = -1, low = -1, k = 0;
+  const g = new Game(+ty, 1000 + (+process.env.SEED || 0) + i * 7919, JSON.parse(rules), +map), B = [new Bot(g, 0, +a, JSON.parse(opts)), new Bot(g, 1, +b)]; let f = -1, t2 = -1, ld = -1, low = -1, k = 0;
   while (!g.over && g.t < 600) { const o = i % 2; B[o].step(1 / 30); B[1 - o].step(1 / 30); g.step(1 / 30); for (const e of g.ev.splice(0)) { if (e.k === 'heart') { hearts++; if (f < 0) f = e.team; const d = g.hearts(0) - g.hearts(1); if (Math.abs(d) >= 2 && t2 < 0) t2 = d < 0 ? 0 : 1; const s = Math.sign(d); if (s && s !== ld) { if (ld !== -1 || s === 1) lead++; ld = s; } } if (e.k === 'die') kills++; if (e.k === 'hit') { hits++; if (e.back) back++; if (e.m > 1) good++; } if (e.k === 'spot') spot++; } if (k++ % 30 === 0) { const m = g.alive(0).length, q = g.alive(1).length; army.push(m, q); if (low < 0 && Math.abs(m - q) >= 3) low = m < q ? 0 : 1; } }
   const W = g.over ? g.over.w : -1; w[W < 0 ? 2 : W]++; T.push(g.t); if (g.hearts(0) + g.hearts(1) === 1 && g.t > 180) burn++; if (f >= 0) { firstN++; if (W === f) first++; } if (t2 >= 0) { twoN++; if (W === t2) two++; } if (low >= 0) { chaseN++; if (W === low) chase++; }
 }

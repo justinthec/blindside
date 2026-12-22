@@ -11,7 +11,8 @@ export function run(sim, t, cmd) {
     const x = num(b, 0.1, W - 0.1), y = num(c, 0.1, H - 0.1); if (x === null || y === null || !Array.isArray(a)) return false;
     const us = sim.units.filter((u) => u.team === t && u.hp > 0 && a.includes(u.id)); if (!us.length) return false; sim.order(us, x, y, false, m !== 0); return true; // m = 0: a plain move
   }
-  if (op === 'make') { if (!TYPES.includes(a)) return false; sim.base[t].next = a; return true; }
+  if (op === 'make') { if (!TYPES.includes(a)) return false; sim.make(t, a); return true; }
+  if (op === 'focus') return typeof a === 'string' && sim.focus2(t, a); if (op === 'card') return sim.card(t, a); // openings and secrets
   if (op === 'hit') { // focus fire on one enemy this side can see
     if (!Array.isArray(a) || !Number.isInteger(b)) return false;
     if (b === -1) { const us = sim.units.filter((u) => u.team === t && u.hp > 0 && a.includes(u.id)); if (!us.length) return false; sim.focusBase(us); return true; } // their base
@@ -28,7 +29,7 @@ export const STEP = 1 / 30, TURN = 2; // steps per turn
 const mix = (h, v) => Math.imul(h ^ (v | 0), 16777619) ^ (h >>> 13);
 export function digest(sim) { // a fingerprint of the match, to notice if the copies ever differ
   let h = 2166136261; for (const u of sim.units) { h = mix(h, u.id); h = mix(h, u.x * 4096); h = mix(h, u.y * 4096); h = mix(h, u.hp * 64); }
-  for (const b of sim.base) h = mix(h, b.hp * 64); return h >>> 0;
+  for (const b of sim.base) h = mix(mix(h, b.hp * 64), b.workers * 8 + b.tech.length + b.cards.length * 64); return h >>> 0;
 }
 export class Link {
   constructor(sim, me, send, keep = null) { // keep = { entry(side, turn, orders), mark(turn, upto, got) } notes what is needed to come back after a reload

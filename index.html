@@ -17,6 +17,11 @@ h1,h2,.big{font:900 1em/1.05 system-ui,-apple-system,"Segoe UI",Roboto,sans-seri
 .army{display:flex;gap:2px}.army i{flex:none;width:14px;height:14px;border-radius:50%;border:2.5px solid #4a5166}.army i.f{background:var(--c);border-color:var(--c)}#a0{--c:var(--you);justify-content:flex-end}#a1{--c:var(--foe)}
 #time{white-space:nowrap;font:900 16px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--panel);border-radius:9px;padding:7px 11px}#time.hot{background:#fff;color:var(--ink)}
 #pause{height:46px;border-radius:11px;background:var(--panel);display:grid;place-items:center}#pause svg{width:20px;fill:#fff}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}.modes .mode{display:block;position:relative;padding:12px 13px;min-height:104px}.modes .mode b{font-size:20px;margin-bottom:4px}.modes .mode small{font-size:14px;line-height:1.3;display:block}.modes .mode i{position:absolute;top:-9px;right:10px;background:var(--you);border:3px solid var(--ink);border-radius:9px;font:900 12px/1 system-ui;padding:3px 7px}
+.maps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.maps button{background:#fff;border:3px solid var(--ink);border-radius:13px;padding:6px;display:grid;gap:3px;justify-items:center;align-content:start;font-weight:900;font-size:13.5px;line-height:1.15}.maps button[aria-pressed=true]{background:var(--you)}.maps canvas{position:static;width:100%;height:auto;border-radius:7px}.maps small{font-weight:700;font-size:12px;opacity:.7}
+#deal{position:absolute;left:calc(8px + var(--sl));right:calc(8px + var(--sr));bottom:calc(88px + var(--sb));display:grid;gap:7px;max-width:520px;margin:0 auto}#deal p{margin:0;justify-self:center;background:var(--ink);border-radius:10px;padding:4px 12px;font-size:15px;font-weight:900}#deal div{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}#deal button{background:var(--paper);color:var(--ink);border:4px solid var(--ink);border-radius:15px;padding:9px 7px;display:grid;gap:4px;align-content:start;justify-items:center;text-align:center;min-height:118px;touch-action:none}#deal button b{font-size:16px;line-height:1.1}#deal button small{font-size:12.5px;line-height:1.25;font-weight:600}
+#hud[data-mode="2"] #say{bottom:calc(142px + var(--sb))}#bot.open{flex-wrap:wrap;height:124px}#bot.open button{flex:1 1 30%;max-width:200px;height:58px;background:linear-gradient(90deg,#ffd21f59 var(--p,0%),transparent var(--p,0%)),var(--panel)}#bot.open button.on{border-color:var(--you)}#bot.open button.got{background:#1f6b3d;border-color:#1f6b3d}#bot small{font-size:12px;font-weight:700;opacity:.85}#bot .cards{flex:1 1 0;display:grid;align-content:center;justify-items:center;gap:4px;background:var(--panel);border-radius:13px;font-size:12px;font-weight:800;padding:0 4px}#bot .cards div{display:flex;flex-wrap:wrap;justify-content:center;gap:3px}#bot .cards span{background:#ffffff22;border-radius:6px;padding:2px 6px;font-size:11.5px;line-height:1.3}
+.army b{font:900 17px/1 system-ui;color:var(--c)}
 #bot{position:absolute;bottom:calc(8px + var(--sb));left:calc(8px + var(--sl));right:calc(8px + var(--sr));display:flex;justify-content:center;gap:7px;height:70px}
 #bot button{flex:0 1 104px;border-radius:13px;background:var(--panel);border:4px solid var(--panel);font-weight:900;font-size:15px;line-height:1.15;display:grid;place-content:center;justify-items:center;gap:3px}
 #bot .ty{background:var(--k);color:var(--ink);border-color:var(--k);opacity:.5}#bot .ty[aria-pressed=true]{opacity:1;border-color:#fff}#bot .ty span{display:flex;align-items:center;gap:4px;font-size:13px}#bot .ty span i{width:14px;height:14px;border-radius:50%;border:2px solid var(--ink)}
@@ -39,15 +44,18 @@ h1,h2,.big{font:900 1em/1.05 system-ui,-apple-system,"Segoe UI",Roboto,sans-seri
 <canvas id="c" aria-label="Battle map"></canvas>
 <div id="hud" class="hide">
  <div id="top"><div class="army" id="a0" aria-label="Your units"></div><div id="time"></div><div class="army" id="a1" aria-label="Enemy units"></div><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg></button></div>
- <div id="call"></div><div id="say" role="status" class="hide"></div><div id="bot"></div>
+ <div id="call"></div><div id="say" role="status" class="hide"></div><div id="bot"></div><div id="deal" class="hide"></div>
 </div>
 <div id="menu" class="sheet"><div><h1>Blindside</h1>
- <button class="mode" data-m="0"><span class="dots"><i></i><i></i><i></i><i></i></span><span><b>One unit</b><small>Every unit is the same. It's all about where you send them</small></span></button>
- <button class="mode" data-m="1"><span class="dots"><i class="blade"></i><i class="cannon"></i><i class="shield"></i></span><span><b>Counters</b><small>Fire burns leaf, leaf drinks water, water puts out fire. Scout, then build the answer</small></span></button>
+ <div class="modes">
+ <button class="mode" data-m="0"><b>One unit</b><small>All the same. It's about where you send them</small></button>
+ <button class="mode" data-m="1"><b>Counters</b><small>Fire beats leaf beats water beats fire</small></button>
+ <button class="mode" data-m="2"><i>new</i><b>Openings</b><small>Rush, boom or tech? They can't see what you chose</small></button>
+ <button class="mode" data-m="3"><i>new</i><b>Secrets</b><small>Pick hidden cards. Work out theirs</small></button></div>
  <div id="diff" role="group" aria-label="Opponent"><button data-d="0">Easy</button><button data-d="1">Normal</button><button data-d="2">Hard</button><button data-d="f">Friend</button></div>
  <div class="pair"><button id="map" class="alt" aria-label="Choose the map"></button><button id="ctl" class="alt" aria-label="Choose the controls"></button></div>
  <div id="friend" class="card hide"><p id="fmsg" role="status"></p><div id="flink" class="hide"><input id="furl" readonly aria-label="Link for your friend"><button id="fcopy" class="alt"></button></div><button id="fjoin" class="go hide"></button></div>
- <a href="lab/" style="justify-self:center;color:#ffd21f;padding:8px 12px;text-underline-offset:4px">Try the five new prototypes</a></div></div>
+ <a href="lab/" style="justify-self:center;color:#ffd21f;padding:8px 12px;text-underline-offset:4px">Other prototypes: the lab</a></div></div>
 <div id="dlg" class="sheet hide"></div>
 <script type="module" src="main.js"></script>
 </body></html>

@@ -1,10 +1,10 @@
 // "Friend" on the menu: shows who else has the page open, sends and accepts invites, and starts both sides together.
 import { lobby, others, self, rid, Net, unfinished, conn, down } from './net.js';
 import { MAPS, mapOf } from './sim.js';
-const $ = (id) => document.getElementById(id), NAMES = ['One unit', 'Counters'], GID = /^[a-z0-9]{10}$/;
+const $ = (id) => document.getElementById(id), NAMES = ['One unit', 'Counters', 'Openings', 'Secrets'], MODE = (m) => Number.isInteger(m) && m >= 0 && m < 4, GID = /^[a-z0-9]{10}$/;
 // a match id whose map is the one chosen (the map is worked out from the id on both devices)
 const gidFor = (k) => { for (let i = 0; i < 400; i++) { const g = rid(); if (k < 0 || mapOf(g) === k) return g; } return rid(); };
-const invite = (p) => { const w = p.presence.want; return w && typeof w === 'object' && (w.m === 0 || w.m === 1) && typeof w.gid === 'string' && GID.test(w.gid) ? w : null; };
+const invite = (p) => { const w = p.presence.want; return w && typeof w === 'object' && MODE(w.m) && typeof w.gid === 'string' && GID.test(w.gid) ? w : null; };
 export function initLobby({ start, friend, map }) { // map() = the chosen map, or -1 for any // start(net) begins a linked match; friend() says whether Friend is chosen
   let room = null, t0 = performance.now(), want = null, ask = null, note = '', started = false, busy = false;
   const put = (p) => { if (room) room.presence(p).catch(() => {}); };
@@ -67,7 +67,7 @@ export function initLobby({ start, friend, map }) { // map() = the chosen map, o
   };
   $('fjoin').onclick = () => { const h = hosts()[0]; if (h) { want = null; join(h); draw(); } };
   // a match that was running when the page was reloaded or thrown out of memory: go straight back in
-  const live = unfinished(); if (live && GID.test(live.gid) && (live.m === 0 || live.m === 1)) { started = true; lobby().then((r) => { room = r; if (r) { started = false; begin(live.gid, live.me ? 1 : 0, live.m, live.n | 0, live.score, live.saved); } else started = false; }); }
+  const live = unfinished(); if (live && GID.test(live.gid) && MODE(live.m)) { started = true; lobby().then((r) => { room = r; if (r) { started = false; begin(live.gid, live.me ? 1 : 0, live.m, live.n | 0, live.score, live.saved); } else started = false; }); }
   return {
     pick(m) { // a mode was tapped with Friend chosen
       note = ''; if (conn.state !== 'on' || started) return draw();
